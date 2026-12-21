@@ -13,8 +13,7 @@ const ELEMENT_TRACKS = [
   { element: "火", key: "fire", english: "FIRE" },
   { element: "土", key: "earth", english: "EARTH" },
 ] as const;
-// This sequence is visual preview data only; it is not a VRF result.
-const DEMO_DRAW = [7,14,21,28,35,42,49];
+
 type BeamMotion = { duration: number; delay: number };
 const DEFAULT_BEAM_MOTION: BeamMotion[] = [
   { duration: 0.46, delay: -0.17 },
@@ -55,7 +54,7 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
   const [focusSearching,setFocusSearching] = useState(false);
   const [beamMotion,setBeamMotion] = useState<BeamMotion[]>(DEFAULT_BEAM_MOTION);
   const callbacks = useRef({ onReveal, onStop });
-  const activeDrawNumbers = drawNumbers?.length === 7 ? drawNumbers : DEMO_DRAW;
+  const activeDrawNumbers = drawNumbers?.length === 7 ? drawNumbers : [];
   const startedSchedule = useRef<string | null>(null);
   const startRef = useRef<() => void>(() => {});
   callbacks.current = { onReveal, onStop };
@@ -104,7 +103,7 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
   },[waitingForSpecial,specialDelayMs]);
 
   const start=()=>{
-    if(active) return;
+    if(active || activeDrawNumbers.length !== 7) return;
     const suspenseDelay=15000+Math.floor(Math.random()*15001);
     setRevealed([]);
     setCurrent(null);
@@ -137,7 +136,7 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
     onStop?.();
   };
 
-  const label = waitingForSpecial
+  const label = activeDrawNumbers.length !== 7 ? "等待後台建立開獎計劃" : waitingForSpecial
     ? "六個平碼已全部揭曉 · 特碼壓軸倒數中"
     : active
       ? "五行星軌運行 · 平碼逐顆揭曉 " + Math.min(step+1,6) + "/6"
@@ -246,7 +245,7 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
     </div>
 
     <div className="lc-stage-controls">
-      <button type="button" onClick={start} disabled={active}>{t(revealed.length===7?"再次播放開獎預覽":"啟動五行星軌開獎預覽")}</button>
+      <button type="button" onClick={start} disabled={active || activeDrawNumbers.length !== 7}>{t(activeDrawNumbers.length===7?(revealed.length===7?"再次播放本期開獎":"等待預定時間自動開獎"):"等待後台建立開獎計劃")}</button>
       <button type="button" className="secondary" onClick={stop} disabled={!active}>{t("停止預覽")}</button>
       <span className="lc-stage-controls-hint">{t(label)}</span>
     </div>
