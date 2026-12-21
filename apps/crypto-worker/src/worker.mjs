@@ -41,7 +41,7 @@ async function processManifest(file) {
     commitment,
     scheduledAt: manifest.releaseAt,
     releasedAt: new Date().toISOString(),
-    verification: { ownerSignature: "valid", commitment: "valid" }
+    signedManifest: manifest
   };
   await mkdir(releasedDir, { recursive: true, mode: 0o700 });
   const outputPath = join(releasedDir, validated.round + ".json");
