@@ -39,7 +39,7 @@ const server = createServer(async (req, res) => {
       const pgpPublicKey = input.pgpPublicKey === undefined ? state.settings.pgpPublicKey : String(input.pgpPublicKey);
       const drawTime = input.drawTime === undefined ? state.settings.drawTime : String(input.drawTime);
       if (!brandName || brandName.length > 48) return send(res, 400, { error: "品牌名称必须为 1–48 个字符" });
-      if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(drawTime)) return send(res, 400, { error: "开奖时间格式必须为 HH:mm" });
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(drawTime)) return send(res, 400, { error: "开奖时间格式必须为 HH:mm" });
       if (pgpPublicKey.length > 30000) return send(res, 400, { error: "PGP 公钥内容过长" });
       state.settings = { ...state.settings, brandName, pgpPublicKey, drawTime, timezone: "Asia/Shanghai" };
       await save(state); return send(res, 200, state.settings);
@@ -54,7 +54,7 @@ const server = createServer(async (req, res) => {
       const round = String(input.round || "").trim();
       const numbers = validNumbers(input.mainNumbers, input.specialNumber);
       const scheduledAt = new Date(input.scheduledAt);
-      if (!/^\\d{1,32}$/.test(round) || BigInt(round) <= 0n) return send(res, 400, { error: "期数格式无效" });
+      if (!/^\d{1,32}$/.test(round) || BigInt(round) <= 0n) return send(res, 400, { error: "期数格式无效" });
       if (!numbers) return send(res, 400, { error: "六个平码与一个特码必须是 1–49 的七个不同号码" });
       if (!input.scheduledAt || Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) return send(res, 400, { error: "开奖时间必须是未来时间" });
       if (state.draws.some(d => d.round === round)) return send(res, 409, { error: "该期数已经存在" });
