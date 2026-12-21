@@ -1,0 +1,26 @@
+name: PLAN B Crypto Worker CI
+on:
+  push:
+    branches: [feature/softhsm2-independent-crypto-worker, main]
+    paths:
+      - "apps/crypto-worker/**"
+      - ".github/workflows/crypto-worker-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/crypto-worker/**"
+      - ".github/workflows/crypto-worker-ci.yml"
+jobs:
+  worker-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y softhsm2 opensc libsofthsm2-dev
+      - run: npm install
+        working-directory: apps/crypto-worker
+      - run: npm test
+        working-directory: apps/crypto-worker
