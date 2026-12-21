@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createSoftHsmDecryptor } from "./softhsm.mjs";
 import { decryptEnvelope } from "./crypto.mjs";
@@ -27,7 +27,7 @@ async function processManifest(file) {
   const payload = decryptEnvelope(manifest.envelope, (wrapped) => worker.decrypt(wrapped));
   const validated = validateDrawPayload(payload, String(manifest.round));
   const commitment = calculateCommitment(validated);
-  if (commitment !== manifest.commitment?.value) throw new Error("Draw commitment does not match decrypted payload");
+  if (manifest.commitment?.algorithm !== "SHA-256" || commitment !== manifest.commitment?.value) throw new Error("Draw commitment does not match decrypted payload");
 
   const released = {
     schema: "planb.released-draw.v1",
@@ -43,6 +43,8 @@ async function processManifest(file) {
   };
   await mkdir(releasedDir, { recursive: true, mode: 0o700 });
   const outputPath = join(releasedDir, validated.round + ".json");
+  try { await access(outputPath); throw new Error("This round has already been released; duplicate manifest refused"); }
+  catch (error) { if (error?.code !== "ENOENT") throw error; }
   const tempPath = outputPath + ".tmp";
   await writeFile(tempPath, JSON.stringify(released, null, 2), { flag: "wx", mode: 0o600 });
   await rename(tempPath, outputPath);
@@ -50,16 +52,22 @@ async function processManifest(file) {
   console.log("Released scheduled draw " + validated.round);
 }
 
+let ticking = false;
 async function tick() {
-  await mkdir(queueDir, { recursive: true, mode: 0o700 });
-  await mkdir(releasedDir, { recursive: true, mode: 0o700 });
-  for (const file of (await readdir(queueDir)).filter((name) => name.endsWith(".json")).sort()) {
-    try { await processManifest(file); }
-    catch (error) {
-      console.error("Rejected " + file + ": " + error.message);
-      try { await rename(join(queueDir, file), join(queueDir, file + ".rejected")); } catch {}
+  if (ticking) return;
+  ticking = true;
+  try {
+    await mkdir(queueDir, { recursive: true, mode: 0o700 });
+    await mkdir(releasedDir, { recursive: true, mode: 0o700 });
+    for (const file of (await readdir(queueDir)).filter((name) => name.endsWith(".json")).sort()) {
+      try { await processManifest(file); }
+      catch (error) {
+        // Keep the encrypted manifest for retry on transient HSM or filesystem failures.
+        // Invalid signatures and malformed payloads remain encrypted and are never published.
+        console.error("Pending/rejected " + file + ": " + error.message);
+      }
     }
-  }
+  } finally { ticking = false; }
 }
 
 console.log("PLAN B isolated crypto worker started; it processes signed manifests only after releaseAt.");
