@@ -25,3 +25,14 @@
 1. Diagnose the GitHub Actions job failure, then run API smoke tests and the Next.js production build.
 2. Configure a free-tier API host and free-tier frontend host, with no paid resources.
 3. Verify PGP key-pair matching, encrypted payload parsing, scheduled trigger, exact seven-number reveal, and result archive end to end.
+
+## Isolated crypto-worker development (2026-12-21)
+
+- A separate branch, feature/softhsm2-independent-crypto-worker, contains an isolated SoftHSM2 test worker.
+- The worker accepts signed encrypted manifests from a local queue directory, checks the OWNER OpenPGP detached signature, waits for the signed releaseAt time, unwraps an AES-256-GCM content key through PKCS#11 RSA-OAEP-SHA256, validates the seven distinct numbers, and checks the SHA-256 commitment.
+- A local provisioning script, test OWNER key generator, manifest preparation utility, unit tests, and SoftHSM end-to-end test were added.
+- This branch has not been merged, deployed, or connected to the existing website API.
+- No real OWNER private key, PIN, production draw data, or paid service is required or permitted in this test stage.
+- SoftHSM2 is software emulation, not a physical HSM. Its token files and PIN remain on the same host; a host administrator or compromised host may bypass the worker timer and decrypt early. The time check is application logic, not a hardware-enforced release policy.
+- GitHub Actions worker CI has failed on the latest visible runs. The connected GitHub interface did not expose the job logs; diagnostic artifact capture has been added, so test status remains unverified until a readable run passes.
+- Next steps: diagnose and pass the SoftHSM integration test; then add an authenticated, private worker-to-API result handoff and replace the existing public plaintext draw-creation path. Do not expose the current API/admin publicly before that hardening.
