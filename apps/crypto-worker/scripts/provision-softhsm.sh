@@ -27,7 +27,7 @@ fi
 
 softhsm2-util --init-token --free --label "$TOKEN_LABEL" --so-pin "$SOFTHSM_SO_PIN" --pin "$SOFTHSM_PIN"
 pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFTHSM_PIN" \
-  --keypairgen --key-type rsa:3072 --id "$KEY_ID" --label "$KEY_LABEL" --usage-decrypt
+  --keypairgen --key-type rsa:3072 --id "$KEY_ID" --label "$KEY_LABEL" --usage-decrypt --sensitive
 
 OBJECTS="$(pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFTHSM_PIN" --list-objects)"
 printf "%s\n" "$OBJECTS"
