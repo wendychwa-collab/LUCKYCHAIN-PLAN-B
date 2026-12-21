@@ -18,30 +18,44 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install SoftHSM test dependencies
-        run: sudo apt-get update && sudo apt-get install -y softhsm2 opensc libsofthsm2-dev
-      - name: Install worker dependencies
-        run: npm install --workspaces=false
-        working-directory: apps/crypto-worker
-      - name: Run worker tests and preserve diagnostics
+      - name: Install, test and capture diagnostics
         working-directory: apps/crypto-worker
         env:
           RUN_SOFTHSM_INTEGRATION: "1"
         run: |
           set +e
-          npm test -- --test-reporter=spec > worker-test.log 2>&1
-          RESULT=$?
+          sudo apt-get update > apt.log 2>&1
+          APT_UPDATE=$?
+          if [ "$APT_UPDATE" -eq 0 ]; then
+            sudo apt-get install -y softhsm2 opensc libsofthsm2-dev >> apt.log 2>&1
+            APT_INSTALL=$?
+          else
+            APT_INSTALL=1
+          fi
+          npm install --workspaces=false > install.log 2>&1
+          NPM_INSTALL=$?
+          if [ "$APT_INSTALL" -eq 0 ] && [ "$NPM_INSTALL" -eq 0 ]; then
+            npm test -- --test-reporter=spec > worker-test.log 2>&1
+            TEST_RESULT=$?
+          else
+            TEST_RESULT=1
+            echo "Tests skipped because dependency installation failed." > worker-test.log
+          fi
+          echo "===== APT LOG ====="
+          cat apt.log
+          echo "===== NPM INSTALL LOG ====="
+          cat install.log
+          echo "===== TEST LOG ====="
           cat worker-test.log
-          {
-            echo "PLAN B crypto-worker test output"
-            cat worker-test.log
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit "$RESULT"
-      - name: Upload worker test diagnostics
+          exit "$((APT_INSTALL || NPM_INSTALL || TEST_RESULT))"
+      - name: Upload diagnostic logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: plan-b-crypto-worker-test-log
-          path: apps/crypto-worker/worker-test.log
+          name: plan-b-crypto-worker-diagnostics
+          path: |
+            apps/crypto-worker/apt.log
+            apps/crypto-worker/install.log
+            apps/crypto-worker/worker-test.log
           if-no-files-found: ignore
           retention-days: 3
