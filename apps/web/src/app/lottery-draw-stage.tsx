@@ -249,6 +249,6 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
       <button type="button" className="secondary" onClick={stop} disabled={!active}>{t("停止預覽")}</button>
       <span className="lc-stage-controls-hint">{t(label)}</span>
     </div>
-    <p className="lc-draw-note">{t(waitingForSpecial ? "平碼已全部公布，正在進行 15–30 秒壓軸倒數。" : "目前為前端視覺演示，號碼使用固定樣本；各號碼五行顏色按首頁天干映射，軌道速度只用於動畫，不參與隨機數生成。正式開獎必須由伺服器獎期狀態與 VRF 回調驅動。")}</p>
+    <p className="lc-draw-note">{t(waitingForSpecial ? "平碼已全部公布，正在進行 15–30 秒壓軸倒數。" : "本測試版的七個號碼由 OWNER 預先錄入；前端在設定時間按六個平码與一個特码的顺序逐颗揭晓，不连接区块链。")}</p>
   </div>;
 }
