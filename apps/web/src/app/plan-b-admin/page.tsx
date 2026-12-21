@@ -67,7 +67,7 @@ export default function PlanBAdminPage() {
     try{
       if(!decrypted)throw new Error("请先完成 PGP 解密，确认号码后才能建立开奖计划。");
       if(!scheduledAt)throw new Error("请选择开奖日期与时间。");
-      const parts=scheduledAt.match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})$/);
+      const parts=scheduledAt.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
       if(!parts)throw new Error("开奖时间格式无效。");
       const [,yy,mm,dd,hh,mi]=parts;
       const date=new Date(Date.UTC(Number(yy),Number(mm)-1,Number(dd),Number(hh)-8,Number(mi)));
