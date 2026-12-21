@@ -18,6 +18,17 @@ The current repository legacy API still accepts plaintext draws and has no OWNER
 
 ## Free local setup
 
+Run the worker unit tests and the full SoftHSM integration test from this package directory:
+
+```bash
+npm install --workspaces=false
+npm test
+npm run test:softhsm
+```
+
+The integration test creates a disposable OWNER key, a temporary SoftHSM token, a signed encrypted draw, verifies that no output exists before the scheduled release time, then checks the released numbers, OWNER signature, and SHA-256 commitment. It removes the temporary test directory after completion. The test PINs are disposable constants used only inside the isolated test process; never reuse them.
+
+
 Requires Node.js 20+, Docker or a Linux host, and SoftHSM2/OpenSC packages. All components are free/open source. The worker itself makes no paid cloud calls.
 
 1. Install SoftHSM2 and OpenSC (softhsm2-util and pkcs11-tool).
