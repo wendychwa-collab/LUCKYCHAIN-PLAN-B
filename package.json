@@ -4,8 +4,7 @@
   "private": true,
   "workspaces": [
     "apps/web",
-    "apps/api",
-    "apps/crypto-worker"
+    "apps/api"
   ],
   "scripts": {
     "dev": "concurrently -k -n api,web -c blue,green \"npm run dev -w @luckychain/plan-b-api\" \"npm run dev -w @luckychain/web\"",
