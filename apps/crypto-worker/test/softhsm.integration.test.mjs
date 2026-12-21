@@ -42,6 +42,9 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
     run(process.execPath, ["scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
       env: { ...env, OWNER_TEST: "1" }
     });
+    const queuedManifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    assert.equal(Object.hasOwn(queuedManifest, "mainNumbers"), false);
+    assert.equal(Object.hasOwn(queuedManifest, "specialNumber"), false);
 
     const worker = spawn(process.execPath, ["src/worker.mjs"], {
       cwd: process.cwd(),
