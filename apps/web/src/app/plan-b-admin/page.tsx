@@ -32,7 +32,7 @@ export default function PlanBAdminPage() {
       if(!CONTRACT)throw new Error("尚未配置测试网合约地址；开奖资料已保存为草稿。");
       const client=createWalletClient({chain:bscTestnet,transport:custom(window.ethereum)});
       const [account]=await client.requestAddresses(); setWallet(account);
-      const hash=await client.writeContract({account, address:CONTRACT, abi, functionName:"publishDraw", args:[brand,BigInt(round),nums as [number,number,number,number,number,number],specialNo,draft.description]});
+      const hash=await client.writeContract({account, address:CONTRACT, abi, functionName:"publishDraw", args:[draft.brandName,BigInt(round),nums as [number,number,number,number,number,number],specialNo,draft.description]});
       setStatus("交易已提交，正在等待 BNB 测试网确认："+hash);
       const receipt=await waitForTransactionReceipt(client,{hash});
       if(receipt.status!=="success")throw new Error("链上交易执行失败，开奖记录仍保留为草稿。");
