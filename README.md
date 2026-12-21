@@ -1,32 +1,49 @@
 # LUCKYCHAIN PLAN B
 
-独立的 OWNER 手动开奖测试版本。此仓库与原项目分离，不修改原项目。
+Separate manual-draw test project. This phase intentionally does not publish results on-chain.
 
-## 当前实现
-- 复用原有 Next.js 前端页面和视觉资产（前端文字与配置文件已复制）。
-- 新建独立 Node.js API，提供健康检查、品牌设置、开奖草稿、链上交易确认及开奖记录读取。
-- 后台入口：`/plan-b-admin`。品牌名称默认 `LUCKYCHAIN`，可在后台修改。
-- OWNER 填写期数、六个平码和一个特码；API 与合约均校验号码范围和重复号码。
-- 钱包在浏览器端签名，服务端不保存私钥。
-- BNB 测试网合约 `contracts/ManualDrawPublisher.sol` 保存品牌名、期数、六个平码、特码、中文描述和发布时间戳；不把开奖模式或发布者钱包地址作为自定义记录字段或事件字段。
-- `/results` 从 PLAN B API 读取记录，并提供测试网交易查询入口。
+## Phase 1 scope
+- Free-tier testing only.
+- OWNER enters draw data as PGP-encrypted text.
+- The website stores the PGP public key.
+- The OWNER's browser uses the matching private key to decrypt locally; private key/passphrase are never sent to the API.
+- The OWNER confirms the decrypted six main numbers and special number, then schedules a draw.
+- The homepage draw animation starts at the scheduled GMT+8 time and reveals the exact configured numbers.
+- The results page lists scheduled and completed draws.
+- No Remix, Solidity deployment, wallet connection, chain transaction, or transaction hash is required in this phase.
 
-## 本地启动
-```bash
-npm install
-npm run dev
-```
-Web 默认运行于 `http://localhost:3000`，API 默认运行于 `http://localhost:4000`。
+## Encrypted payload format
+Encrypt this JSON text with the public key saved in the admin:
 
-## 前端环境变量
-复制 `apps/web/.env.local.example` 为 `apps/web/.env.local`，设置 `NEXT_PUBLIC_PLAN_B_API_URL` 和部署后的 `NEXT_PUBLIC_PLAN_B_CONTRACT_ADDRESS`。如需使用 AppKit 钱包连接组件，再配置 `NEXT_PUBLIC_PROJECT_ID`。
-
-## 测试
-```bash
-node --check apps/api/src/server.mjs
-npm test -w @luckychain/plan-b-api
-npm run build
+```json
+{
+  "round": "20261221",
+  "mainNumbers": [3, 8, 16, 22, 31, 45],
+  "specialNumber": 19
+}
 ```
 
-## 重要说明
-目前 API 使用轻量 JSON 文件保存测试数据，适合单实例且挂载持久化磁盘的测试服务；尚未部署，也未完成合约编译、部署和端到端链上验证。不能视为正式生产系统。普通 EVM 交易的 `from` 地址仍然会在链上交易元数据中公开，即使自定义合约记录和事件不包含发布者地址字段。
+The six main numbers and special number must be seven distinct integers from 1 to 49. The schedule date/time is selected separately in the admin and interpreted as Asia/Shanghai (GMT+8).
+
+## Local development
+1. Install Node.js 20 or newer.
+2. Run `npm install`.
+3. Copy `apps/web/.env.local.example` to `apps/web/.env.local`.
+4. Run `npm run dev`.
+5. Open the web app and visit `/plan-b-admin` for OWNER setup.
+
+The API defaults to port 4000 and the Next.js app uses its normal development port.
+
+## API endpoints
+- `GET /health`
+- `GET /api/settings`
+- `PUT /api/settings`
+- `GET /api/draws`
+- `GET /api/draws/next`
+- `POST /api/draws`
+- `POST /api/draws/:round/complete`
+
+## Important test limitations
+Free hosts may sleep or lose local file data. The browser animation only runs while a browser session is open; if no visitor has the homepage open at the scheduled time, the animation starts on the next visit. This is a visual/manual test system, not yet a tamper-resistant or production lottery system.
+
+The dormant Solidity contract is not used by this phase.
