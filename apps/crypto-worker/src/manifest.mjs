@@ -29,12 +29,15 @@ export function calculateCommitment(payload) {
   return createHash("sha256").update(canonicalJson(committed), "utf8").digest("hex");
 }
 
-export async function verifyOwnerSignature(manifest, ownerPublicKeyArmored) {
+export async function verifyOwnerSignature(manifest, ownerPublicKeyArmored, expectedFingerprint) {
   if (!manifest || manifest.schema !== MANIFEST_SCHEMA || manifest.project !== PROJECT_ID) throw new Error("Unsupported manifest schema or project identifier");
   if (!manifest.signature || manifest.signature.algorithm !== "OpenPGP-detached" || !manifest.signature.armored) throw new Error("Missing OWNER detached signature");
   const unsignedManifest = { ...manifest };
   delete unsignedManifest.signature;
   const publicKey = await openpgp.readKey({ armoredKey: ownerPublicKeyArmored });
+  const expected = String(expectedFingerprint || "").replace(/\\s/g, "").toUpperCase();
+  const actual = publicKey.getFingerprint().toUpperCase();
+  if (!/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/.test(expected) || actual !== expected) throw new Error("Pinned OWNER public-key fingerprint does not match");
   const detached = await openpgp.readSignature({ armoredSignature: manifest.signature.armored });
   const message = await openpgp.createMessage({ text: canonicalJson(unsignedManifest) });
   const result = await openpgp.verify({ message, signature: detached, verificationKeys: publicKey });
