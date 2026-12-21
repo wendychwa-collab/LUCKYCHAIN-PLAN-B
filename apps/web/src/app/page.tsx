@@ -5,6 +5,7 @@ import LotteryDrawStage from "./lottery-draw-stage";
 import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import WalletIdentity from "./wallet-identity";
+import BrandLabel from "./brand-label";
 import { useSiteLocale, translateSiteText } from "./locale-control";
 import { animalGlyph, animals, branches, getGanzhiYearIndex, getNextLiChunUtc, getNumberInfo, getNumberInfoForYear, stems } from "./number-calendar";
 import type { Animal, ElementName, NumberInfo } from "./number-calendar";
@@ -176,7 +177,7 @@ export default function HomePage() {
   return (
     <main className="lc-home" data-locale-managed="true">
       <header className="lc-header">
-        <a className="lc-brand" href="/"><span className="lc-brand-mark">鏈</span><span>{t("區塊鏈六合彩")}<small>{t("每日開獎 · 公開紀錄")}</small></span></a>
+        <a className="lc-brand" href="/"><span className="lc-brand-mark">鏈</span><span><BrandLabel /><small>{t("每日開獎 · 公開紀錄")}</small></span></a>
         <nav aria-label={t("主導航")}><a className="selected" href="/">{t("首頁")}</a><a href="/play">{t("參與中心")}</a><a href="/results">{t("歷史開獎")}</a><a href="/nft">{t("NFT 兌換專場")}</a><a href="/account">{t("我的帳戶")}</a></nav>
         <WalletIdentity compact />
       </header>
