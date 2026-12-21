@@ -4,7 +4,7 @@ This package is an isolated development/test worker for LUCKYCHAIN PLAN B. It is
 
 ## Security model
 
-- OWNER signs the manifest with an OWNER OpenPGP signing key. The worker pins only the OWNER public key.
+- OWNER signs the manifest with an OWNER OpenPGP signing key. The worker pins both the OWNER public key and its full fingerprint; replacing the public-key file without changing the pinned fingerprint is rejected.
 - The draw envelope uses hybrid encryption: a random AES-256-GCM content key encrypts the draw payload; the content key is wrapped with the SoftHSM RSA public key using RSA-OAEP/SHA-256.
 - The matching RSA private key is generated inside the SoftHSM token and is marked sensitive/non-extractable by the provisioning procedure.
 - The worker verifies the OWNER detached signature before considering release time, then decrypts only after the signed releaseAt time, validates seven distinct numbers, and verifies the SHA-256 commitment.
@@ -34,7 +34,7 @@ Requires Node.js 20+, Docker or a Linux host, and SoftHSM2/OpenSC packages. All 
 1. Install SoftHSM2 and OpenSC (softhsm2-util and pkcs11-tool).
 2. Create a local token and generate a non-extractable RSA key pair using scripts/provision-softhsm.sh.
 3. Export only the token public key for OWNER-side encryption.
-4. Place the OWNER public signing key at the configured OWNER_PUBLIC_KEY_FILE path.
+4. Place the OWNER public signing key at OWNER_PUBLIC_KEY_FILE and set OWNER_PUBLIC_KEY_FINGERPRINT to its full hexadecimal fingerprint. The worker refuses to run signature verification without the pin.
 5. Put signed manifest JSON files into QUEUE_DIR; the worker ignores them until signed releaseAt.
 6. Read released result JSON files from RELEASED_DIR.
 
