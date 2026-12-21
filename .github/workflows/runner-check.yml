@@ -1,0 +1,16 @@
+name: PLAN B Free Runner Availability Check
+on:
+  push:
+    branches: [feature/softhsm2-independent-crypto-worker]
+    paths:
+      - ".github/workflows/runner-check.yml"
+jobs:
+  runner-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm runner started
+        run: |
+          echo "GitHub-hosted runner started successfully."
+          node --version
+          date -u
