@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createWalletClient, custom, parseAbi } from "viem";
+import { createWalletClient, custom, parseAbi, waitForTransactionReceipt } from "viem";
 import { bscTestnet } from "viem/chains";
 
 declare global { interface Window { ethereum?: any } }
@@ -33,6 +33,9 @@ export default function PlanBAdminPage() {
       const client=createWalletClient({chain:bscTestnet,transport:custom(window.ethereum)});
       const [account]=await client.requestAddresses(); setWallet(account);
       const hash=await client.writeContract({account, address:CONTRACT, abi, functionName:"publishDraw", args:[brand,BigInt(round),nums as [number,number,number,number,number,number],specialNo,draft.description]});
+      setStatus("交易已提交，正在等待 BNB 测试网确认："+hash);
+      const receipt=await waitForTransactionReceipt(client,{hash});
+      if(receipt.status!=="success")throw new Error("链上交易执行失败，开奖记录仍保留为草稿。");
       const confirm=await fetch(API+`/api/draws/${encodeURIComponent(round)}/confirm`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({txHash:hash})});
       const result=await confirm.json(); if(!confirm.ok)throw new Error(result.error);
       setStatus("已提交并记录链上交易："+hash); setRound(""); await refresh();
