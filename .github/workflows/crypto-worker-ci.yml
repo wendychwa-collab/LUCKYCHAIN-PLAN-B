@@ -15,6 +15,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Confirm GitHub-hosted runner starts
+        run: |
+          echo "Runner started."
+          node --version
+          date -u
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
