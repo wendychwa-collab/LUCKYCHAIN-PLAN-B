@@ -11,7 +11,8 @@ const pollMs = Math.max(250, Number(process.env.POLL_INTERVAL_MS || 1000));
 const worker = createSoftHsmDecryptor({
   modulePath: process.env.PKCS11_MODULE,
   pin: process.env.SOFTHSM_PIN,
-  keyLabel: process.env.PKCS11_KEY_LABEL || "planb-draw-decrypt"
+  keyLabel: process.env.PKCS11_KEY_LABEL || "planb-draw-decrypt",
+  tokenLabel: process.env.PKCS11_TOKEN_LABEL || "planb-test"
 });
 
 async function processManifest(file) {
