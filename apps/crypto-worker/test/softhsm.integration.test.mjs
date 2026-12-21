@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { calculateCommitment, verifyOwnerSignature } from "../src/manifest.mjs";
 
 test("SoftHSM end-to-end release waits for signed time and writes verified result", { skip: process.env.RUN_SOFTHSM_INTEGRATION !== "1" }, async () => {
   const root = await mkdtemp(join(tmpdir(), "planb-softhsm-"));
@@ -62,8 +63,10 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
       const released = JSON.parse(await readFile(outputPath, "utf8"));
       assert.deepEqual(released.mainNumbers, [3, 8, 16, 22, 31, 45]);
       assert.equal(released.specialNumber, 19);
-      assert.equal(released.verification.ownerSignature, "valid");
-      assert.equal(released.verification.commitment, "valid");
+      assert.equal(released.round, "10001");
+      assert.equal(released.signedManifest.round, "10001");
+      assert.equal(await verifyOwnerSignature(released.signedManifest, await readFile(join(keysDir, "test-owner-public.asc"), "utf8")), true);
+      assert.equal(released.commitment, calculateCommitment({ round: released.round, mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, nonce: released.nonce }));
     } finally {
       worker.kill("SIGTERM");
     }
