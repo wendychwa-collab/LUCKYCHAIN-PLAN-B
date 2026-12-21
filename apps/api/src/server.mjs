@@ -43,8 +43,13 @@ const server = createServer(async (req, res) => {
     const specialNumber = Number(input.specialNumber);
     const numbers = Array.isArray(mainNumbers) ? mainNumbers.map(Number) : [];
     if (!/^\d{1,32}$/.test(round) || BigInt(round) <= 0n || numbers.length !== 6 || numbers.some(n => !Number.isInteger(n) || n < 1 || n > 49) || !Number.isInteger(specialNumber) || specialNumber < 1 || specialNumber > 49 || new Set([...numbers, specialNumber]).size !== 7) return send(res, 400, { error: "期数或号码无效；七个号码必须为 1–49 且不可重复" });
-    if (state.draws.some(d => d.round === round)) return send(res, 409, { error: "该期数已经存在" });
     const brandName = state.settings.brandName || "LUCKYCHAIN";
+    const existing = state.draws.find(d => d.round === round);
+    if (existing) {
+      const sameInput = existing.brandName === brandName && JSON.stringify(existing.mainNumbers) === JSON.stringify(numbers) && existing.specialNumber === specialNumber;
+      if (sameInput && existing.status === "draft") return send(res, 200, existing);
+      return send(res, 409, { error: "该期数已经存在" });
+    }
     const description = `${brandName}｜第 ${round} 期｜平码：${numbers.map(n => String(n).padStart(2,"0")).join("、")}｜特码：${String(specialNumber).padStart(2,"0")}`;
     const draw = { brandName, round, mainNumbers: numbers, specialNumber, description, createdAt: new Date().toISOString(), status: "draft", txHash: null };
     state.draws.unshift(draw); await save(state); return send(res, 201, draw);
