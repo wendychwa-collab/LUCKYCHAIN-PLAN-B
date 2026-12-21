@@ -8,22 +8,27 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }
   let privateKey;
 
   function open() {
-    pkcs11.load(modulePath);
-    pkcs11.C_Initialize();
-    initialized = true;
-    const slots = pkcs11.C_GetSlotList(true);
-    const slot = slots.find((candidate) => String(pkcs11.C_GetTokenInfo(candidate).label || "").replace(/\\0/g, "").trim() === tokenLabel);
-    if (!slot) throw new Error("SoftHSM token not found: " + tokenLabel);
-    session = pkcs11.C_OpenSession(slot, pkcs11js.CKF_SERIAL_SESSION);
-    pkcs11.C_Login(session, pkcs11js.CKU_USER, pin);
-    pkcs11.C_FindObjectsInit(session, [
-      { type: pkcs11js.CKA_CLASS, value: pkcs11js.CKO_PRIVATE_KEY },
-      { type: pkcs11js.CKA_LABEL, value: keyLabel }
-    ]);
-    const found = pkcs11.C_FindObjects(session, 2);
-    pkcs11.C_FindObjectsFinal(session);
-    if (found.length !== 1) throw new Error("Expected exactly one private key with label " + keyLabel + "; found " + found.length);
-    privateKey = found[0];
+    try {
+      pkcs11.load(modulePath);
+      pkcs11.C_Initialize();
+      initialized = true;
+      const slots = pkcs11.C_GetSlotList(true);
+      const slot = slots.find((candidate) => String(pkcs11.C_GetTokenInfo(candidate).label || "").replace(/\\0/g, "").trim() === tokenLabel);
+      if (!slot) throw new Error("SoftHSM token not found: " + tokenLabel);
+      session = pkcs11.C_OpenSession(slot, pkcs11js.CKF_SERIAL_SESSION);
+      pkcs11.C_Login(session, pkcs11js.CKU_USER, pin);
+      pkcs11.C_FindObjectsInit(session, [
+        { type: pkcs11js.CKA_CLASS, value: pkcs11js.CKO_PRIVATE_KEY },
+        { type: pkcs11js.CKA_LABEL, value: keyLabel }
+      ]);
+      const found = pkcs11.C_FindObjects(session, 2);
+      pkcs11.C_FindObjectsFinal(session);
+      if (found.length !== 1) throw new Error("Expected exactly one private key with label " + keyLabel + "; found " + found.length);
+      privateKey = found[0];
+    } catch (error) {
+      close();
+      throw error;
+    }
   }
 
   function close() {
