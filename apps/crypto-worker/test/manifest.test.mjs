@@ -29,6 +29,9 @@ test("OWNER detached signature verifies and rejects tampering", async () => {
   const privateKey = await openpgp.readPrivateKey({ armoredKey: pair.privateKey });
   const signature = await openpgp.sign({ message, signingKeys: privateKey, detached: true, format: "armored" });
   const manifest = { ...unsigned, signature: { algorithm: "OpenPGP-detached", armored: signature } };
-  assert.equal(await verifyOwnerSignature(manifest, pair.publicKey), true);
-  await assert.rejects(() => verifyOwnerSignature({ ...manifest, round: "1002" }, pair.publicKey));
+  const publicKey = await openpgp.readKey({ armoredKey: pair.publicKey });
+  const fingerprint = publicKey.getFingerprint().toUpperCase();
+  assert.equal(await verifyOwnerSignature(manifest, pair.publicKey, fingerprint), true);
+  await assert.rejects(() => verifyOwnerSignature(manifest, pair.publicKey, "00".repeat(20)), /fingerprint/);
+  await assert.rejects(() => verifyOwnerSignature({ ...manifest, round: "1002" }, pair.publicKey, fingerprint));
 });
