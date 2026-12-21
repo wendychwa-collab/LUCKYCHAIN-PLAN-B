@@ -98,6 +98,7 @@ export default function HomePage() {
   const [prizePool, setPrizePool] = useState<{poolDate:string;snapshot:null|{amount:string;currency_code:string;created_at:string;source_note:string};verifiedOnChain:boolean}|null>(null);
   const [rolling, setRolling] = useState(false);
   const [scheduledDraw, setScheduledDraw] = useState<ScheduledDraw | null>(null);
+  const scheduledNumbers = useMemo(() => scheduledDraw ? [...scheduledDraw.mainNumbers, scheduledDraw.specialNumber] : undefined, [scheduledDraw]);
   const [specialShown, setSpecialShown] = useState(false);
   const [phase, setPhase] = useState("等待正式开奖服务触发");
   const [specialNumber, setSpecialNumber] = useState<number | null>(null);
@@ -221,7 +222,7 @@ export default function HomePage() {
             </div>
             <p>{t("02 號起依六十甲子順序遞增；49 個號碼的天干、生肖與五行均於每年立春交節時同步更新。")}</p>
           </div>
-          <div className="lc-machine"><LotteryDrawStage balls={stageBalls} onStart={startPreview} onStop={stopPreview} onReveal={handleBallReveal} drawNumbers={scheduledDraw ? [...scheduledDraw.mainNumbers, scheduledDraw.specialNumber] : undefined} autoStartAt={scheduledDraw?.scheduledAt ?? null} /></div>
+          <div className="lc-machine"><LotteryDrawStage balls={stageBalls} onStart={startPreview} onStop={stopPreview} onReveal={handleBallReveal} drawNumbers={scheduledNumbers} autoStartAt={scheduledDraw?.scheduledAt ?? null} /></div>
         {(() => {
           const beijing = beijingParts(now);
           const secondsOfDay = Number(beijing.hour) * 3600 + Number(beijing.minute) * 60 + Number(beijing.second);
