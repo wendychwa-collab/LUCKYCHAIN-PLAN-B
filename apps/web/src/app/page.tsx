@@ -164,18 +164,13 @@ export default function HomePage() {
     const update = () => {
       const current = new Date();
       setNow(current);
-      // The daily draw window runs from 21:00 to 21:05 GMT+8.
-      // Hide the countdown while the draw is underway; resume against tomorrow's draw afterward.
-      const beijing = beijingParts(current);
-      const secondsOfDay = Number(beijing.hour) * 3600 + Number(beijing.minute) * 60 + Number(beijing.second);
-      const drawStart = 21 * 3600;
-      const drawEnd = drawStart + 15 * 60;
-      setCountdown(secondsOfDay >= drawStart && secondsOfDay < drawEnd ? 0 : nextDrawAt(current) - current.getTime());
+      const target = scheduledDraw ? Date.parse(scheduledDraw.scheduledAt) : nextDrawAt(current);
+      setCountdown(Math.max(0, target - current.getTime()));
     };
     update();
     const timer = window.setInterval(update, 500);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [scheduledDraw]);
 
   const dateInfo = ganzhiDate(now);
 
@@ -224,14 +219,10 @@ export default function HomePage() {
           </div>
           <div className="lc-machine"><LotteryDrawStage balls={stageBalls} onStart={startPreview} onStop={stopPreview} onReveal={handleBallReveal} drawNumbers={scheduledNumbers} autoStartAt={scheduledDraw?.scheduledAt ?? null} /></div>
         {(() => {
-          const beijing = beijingParts(now);
-          const secondsOfDay = Number(beijing.hour) * 3600 + Number(beijing.minute) * 60 + Number(beijing.second);
-          const drawStart = 21 * 3600;
-          const drawEnd = drawStart + 15 * 60;
-          const drawInProgress = secondsOfDay >= drawStart && secondsOfDay < drawEnd;
+          const drawInProgress = rolling;
           return drawInProgress ? (
             <div className="lc-countdown lc-countdown-paused" role="status" aria-live="polite">
-              <div className="lc-countdown-copy"><span>{t("今日開獎進行中")}</span><b>GMT+8 · 21:00</b></div>
+              <div className="lc-countdown-copy"><span>{t("今日開獎進行中")}</span><b>GMT+8 · {scheduledDraw ? new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(scheduledDraw.scheduledAt)) : "21:00"}</b></div>
               <div className="lc-countdown-copy"><span>{t("開獎完成後恢復下期倒數")}</span></div>
             </div>
           ) : (
