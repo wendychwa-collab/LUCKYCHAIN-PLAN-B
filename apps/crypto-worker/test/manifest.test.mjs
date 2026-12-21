@@ -11,7 +11,7 @@ test("canonical JSON is stable across object key order", () => {
 test("draw validation requires seven unique numbers and a random nonce", () => {
   const valid = { round: "1001", mainNumbers: [1, 2, 3, 4, 5, 6], specialNumber: 7, nonce: "a".repeat(64) };
   assert.equal(validateDrawPayload(valid, "1001").specialNumber, 7);
-  assert.throws(() => validateDrawPayload({ ...valid, specialNumber: 6 }, "1001"), /seven distinct/);
+  assert.throws(() => validateDrawPayload({ ...valid, specialNumber: 6 }, "1001"), /distinct special number/);
   assert.throws(() => validateDrawPayload(valid, "1002"), /round/);
 });
 
