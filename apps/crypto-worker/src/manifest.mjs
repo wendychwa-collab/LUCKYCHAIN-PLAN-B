@@ -35,7 +35,7 @@ export async function verifyOwnerSignature(manifest, ownerPublicKeyArmored, expe
   const unsignedManifest = { ...manifest };
   delete unsignedManifest.signature;
   const publicKey = await openpgp.readKey({ armoredKey: ownerPublicKeyArmored });
-  const expected = String(expectedFingerprint || "").replace(/\\s/g, "").toUpperCase();
+  const expected = String(expectedFingerprint || "").replace(/\s/g, "").toUpperCase();
   const actual = publicKey.getFingerprint().toUpperCase();
   if (!/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/.test(expected) || actual !== expected) throw new Error("Pinned OWNER public-key fingerprint does not match");
   const detached = await openpgp.readSignature({ armoredSignature: manifest.signature.armored });
