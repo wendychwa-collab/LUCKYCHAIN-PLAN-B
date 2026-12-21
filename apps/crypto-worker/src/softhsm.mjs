@@ -12,7 +12,7 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }
     pkcs11.C_Initialize();
     initialized = true;
     const slots = pkcs11.C_GetSlotList(true);
-    const slot = slots.find((candidate) => String(pkcs11.C_GetTokenInfo(candidate).label || "").trim() === tokenLabel);
+    const slot = slots.find((candidate) => String(pkcs11.C_GetTokenInfo(candidate).label || "").replace(/\\0/g, "").trim() === tokenLabel);
     if (!slot) throw new Error("SoftHSM token not found: " + tokenLabel);
     session = pkcs11.C_OpenSession(slot, pkcs11js.CKF_SERIAL_SESSION);
     pkcs11.C_Login(session, pkcs11js.CKU_USER, pin);
