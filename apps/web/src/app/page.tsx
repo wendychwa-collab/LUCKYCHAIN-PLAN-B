@@ -85,9 +85,9 @@ function formatLiChunTime(timestamp: number, locale: "zh-TW" | "zh-CN" | "en") {
 }
 
 const historyItems = [
-  { round: "真实开奖记录", date: "等待首期正式开奖", result: "— — — — — —", status: "尚未開放" },
-  { round: "链上验证", date: "VRF 请求与回调记录", result: "待接入", status: "建置中" },
-  { round: "历史奖期", date: "正式数据上线后持续归档", result: "永久可查", status: "即將開放" },
+  { round: "手动定时开奖", date: "OWNER 预先录入六个平码与一个特码", result: "等待计划", status: "测试版" },
+  { round: "前端开奖机", date: "到达设定时间后自动逐颗揭晓", result: "七个号码", status: "自动执行" },
+  { round: "链上公布", date: "本测试阶段暂不启用", result: "后续阶段", status: "暂缓" },
 ];
 
 export default function HomePage() {
@@ -210,7 +210,7 @@ export default function HomePage() {
         </aside>
 
         <section className="lc-stage" aria-label={t("首頁逐顆開獎展示")}>
-          <div className="lc-stage-top"><span>{t("區塊鏈六合彩 · 逐顆揭曉")}</span><span>{locale === "en" ? "DAILY / 21:00 GMT+8" : locale === "zh-CN" ? "每日 · 21:00 GMT+8" : "每日 · 21:00 GMT+8"}</span></div>
+          <div className="lc-stage-top"><span>{t("手動定時開獎 · 逐顆揭曉")}</span><span>{locale === "en" ? "DAILY / 21:00 GMT+8" : locale === "zh-CN" ? "每日 · 21:00 GMT+8" : "每日 · 21:00 GMT+8"}</span></div>
           <div className="lc-year-cycle-banner" aria-label={t("年度號碼干支換碼規則")}>
             <div className="lc-year-cycle-primary">
               <span>{locale === "en" ? "ANNUAL GANZHI ANCHOR · LI CHUN RESET" : locale === "zh-CN" ? "年度干支基准 · 立春换码" : "年度干支基準 · 立春換碼"}</span>
@@ -291,7 +291,7 @@ export default function HomePage() {
 
       </div>
 
-      <footer className="lc-footer"><span>© {t("區塊鏈六合彩")}</span><span>{t("開獎時間以 GMT+8（UTC+8）為準 · 開發預覽")}</span><a href="/play">{t("參與中心")} ↗</a></footer>
+      <footer className="lc-footer"><span>© {t("每日开奖测试版")}</span><span>{t("開獎時間以 GMT+8（UTC+8）為準 · 開發預覽")}</span><a href="/play">{t("參與中心")} ↗</a></footer>
     </main>
   );
 }
