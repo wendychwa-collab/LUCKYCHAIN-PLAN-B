@@ -37,7 +37,7 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
     const drawPath = join(root, "draw.json");
     const manifestPath = join(queueDir, "10001.json");
     await writeFile(drawPath, JSON.stringify({ round: "10001", mainNumbers: [3, 8, 16, 22, 31, 45], specialNumber: 19 }));
-    const releaseAt = new Date(Date.now() + 2500).toISOString();
+    const releaseAt = new Date(Date.now() + 3500).toISOString();
     run(process.execPath, ["scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
       env: { ...env, OWNER_TEST: "1" }
     });
@@ -55,8 +55,11 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
       stdio: "ignore"
     });
     try {
-      await new Promise((resolvePromise) => setTimeout(resolvePromise, 5000));
-      const released = JSON.parse(await readFile(join(releasedDir, "10001.json"), "utf8"));
+      const outputPath = join(releasedDir, "10001.json");
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 1000));
+      await assert.rejects(() => readFile(outputPath));
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 4000));
+      const released = JSON.parse(await readFile(outputPath, "utf8"));
       assert.deepEqual(released.mainNumbers, [3, 8, 16, 22, 31, 45]);
       assert.equal(released.specialNumber, 19);
       assert.equal(released.verification.ownerSignature, "valid");
