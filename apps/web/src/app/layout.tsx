@@ -5,8 +5,8 @@ import PageNavigation from "./page-navigation";
 import { AppKitProvider } from "./providers";
 
 export const metadata: Metadata = {
-  title: "台湾六合彩",
-  description: "台湾六合彩每日開獎資訊、號碼展示、歷史紀錄與公開驗證。開發預覽。",
+  title: "LUCKYCHAIN | PLAN B Test",
+  description: "LUCKYCHAIN PLAN B manual draw test version with Chinese on-chain records.",
 };
 
 export default function RootLayout({
