@@ -10,6 +10,10 @@ import { useSiteLocale, translateSiteText } from "./locale-control";
 import { animalGlyph, animals, branches, getGanzhiYearIndex, getNextLiChunUtc, getNumberInfo, getNumberInfoForYear, stems } from "./number-calendar";
 import type { Animal, ElementName, NumberInfo } from "./number-calendar";
 
+const PLAN_B_API = process.env.NEXT_PUBLIC_PLAN_B_API_URL || "http://localhost:4000";
+
+type ScheduledDraw = { round:string; mainNumbers:number[]; specialNumber:number; scheduledAt:string; status:string };
+
 function beijingParts(now: Date) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
@@ -93,6 +97,7 @@ export default function HomePage() {
   const [countdown, setCountdown] = useState(0);
   const [prizePool, setPrizePool] = useState<{poolDate:string;snapshot:null|{amount:string;currency_code:string;created_at:string;source_note:string};verifiedOnChain:boolean}|null>(null);
   const [rolling, setRolling] = useState(false);
+  const [scheduledDraw, setScheduledDraw] = useState<ScheduledDraw | null>(null);
   const [specialShown, setSpecialShown] = useState(false);
   const [phase, setPhase] = useState("等待正式开奖服务触发");
   const [specialNumber, setSpecialNumber] = useState<number | null>(null);
@@ -148,7 +153,8 @@ export default function HomePage() {
       setSpecialNumber(number);
       setSpecialShown(true);
       setRolling(false);
-      setPhase(`本輪演示完成 · 特碼 ${String(number).padStart(2, "0")}`);
+      setPhase(`本輪開獎完成 · 特碼 ${String(number).padStart(2, "0")}`);
+      if (scheduledDraw) fetch(PLAN_B_API + `/api/draws/${encodeURIComponent(scheduledDraw.round)}/complete`, { method: "POST" }).then(() => fetch(PLAN_B_API + "/api/draws/next", { cache: "no-store" })).then(r => r.ok ? r.json() : null).then(setScheduledDraw).catch(() => {});
     }
   }
   const countdownParts = formatCountdown(countdown);
@@ -172,7 +178,7 @@ export default function HomePage() {
 
   const dateInfo = ganzhiDate(now);
 
-  useEffect(() => { let active = true; fetch("/api/v1/prize-pool/current", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active && data) setPrizePool(data); }).catch(() => { if (active) setPrizePool(null); }); return () => { active = false; }; }, []);
+  useEffect(() => { let active = true; const loadNext = () => fetch(PLAN_B_API + "/api/draws/next", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active) setScheduledDraw(data); }).catch(() => {}); void loadNext(); const timer = window.setInterval(loadNext, 15000); return () => { active = false; window.clearInterval(timer); }; }, []);\n\n  useEffect(() => { let active = true; fetch("/api/v1/prize-pool/current", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active && data) setPrizePool(data); }).catch(() => { if (active) setPrizePool(null); }); return () => { active = false; }; }, []);
 
   return (
     <main className="lc-home" data-locale-managed="true">
@@ -213,7 +219,7 @@ export default function HomePage() {
             </div>
             <p>{t("02 號起依六十甲子順序遞增；49 個號碼的天干、生肖與五行均於每年立春交節時同步更新。")}</p>
           </div>
-          <div className="lc-machine"><LotteryDrawStage balls={stageBalls} onStart={startPreview} onStop={stopPreview} onReveal={handleBallReveal} /></div>
+          <div className="lc-machine"><LotteryDrawStage balls={stageBalls} onStart={startPreview} onStop={stopPreview} onReveal={handleBallReveal} drawNumbers={scheduledDraw ? [...scheduledDraw.mainNumbers, scheduledDraw.specialNumber] : undefined} autoStartAt={scheduledDraw?.scheduledAt ?? null} /></div>
         {(() => {
           const beijing = beijingParts(now);
           const secondsOfDay = Number(beijing.hour) * 3600 + Number(beijing.minute) * 60 + Number(beijing.second);
