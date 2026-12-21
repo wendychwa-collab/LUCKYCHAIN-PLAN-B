@@ -18,6 +18,7 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
     SOFTHSM_PIN: "12345678",
     SOFTHSM_SO_PIN: "87654321",
     TOKEN_DIR: tokenDir,
+    KEYS_DIR: keysDir,
     CONF_DIR: confDir,
     PKCS11_MODULE: process.env.PKCS11_MODULE || "/usr/lib/softhsm/libsofthsm2.so",
     PKCS11_TOKEN_LABEL: "planb-test",
@@ -37,7 +38,7 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
     const manifestPath = join(queueDir, "10001.json");
     await writeFile(drawPath, JSON.stringify({ round: "10001", mainNumbers: [3, 8, 16, 22, 31, 45], specialNumber: 19 }));
     const releaseAt = new Date(Date.now() + 2500).toISOString();
-    run(process.execPath, ["scripts/prepare-draw.mjs", drawPath, join(root, "keys/draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
+    run(process.execPath, ["scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
       env: { ...env, OWNER_TEST: "1" }
     });
 
