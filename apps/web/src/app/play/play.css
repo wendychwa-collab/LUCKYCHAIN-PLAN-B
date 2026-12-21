@@ -1,0 +1,78 @@
+.play-page{min-height:100vh;background:#0d1210;color:#f0eadc;font-family:Arial,"Noto Sans TC",sans-serif}.play-header{min-height:78px;padding:12px clamp(18px,5vw,76px);display:flex;justify-content:space-between;align-items:center;gap:20px;border-bottom:1px solid rgba(207,179,119,.18)}.play-header nav{display:flex;gap:clamp(12px,2vw,26px);font-size:12px;color:#b9b2a3}.play-header nav a.on{color:#d0ad68}.play-header>.lc-wallet-identity{flex:0 0 auto}.play-wrap{max-width:1180px;margin:auto;padding:45px 24px 80px}.play-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}.play-heading h1{font-size:40px;font-weight:500;margin:10px 0}.play-heading p{font-size:12px;color:#a49d8d}.play-status{font-size:10px;padding:8px 12px;border:1px solid #665638;color:#d0ad68}.play-pool-banner{display:grid;grid-template-columns:1fr auto;gap:10px 20px;align-items:center;padding:20px 24px;margin-bottom:18px;background:#17221b;border:1px solid rgba(207,179,119,.3)}.play-pool-banner h2{margin:7px 0;font-size:21px;font-weight:500}.play-pool-banner small{color:#9e9889;font-size:10px}.play-pool-banner>strong{font:30px Georgia,serif;color:#e1c47e}.play-pool-banner .pool-proof{grid-column:1/-1;border-top:1px solid rgba(255,255,255,.08);padding-top:10px}.round-banner{display:grid;grid-template-columns:repeat(3,1fr);background:#17201a;border:1px solid rgba(207,179,119,.18);margin-bottom:18px}.round-banner>div{padding:16px 20px;border-right:1px solid rgba(207,179,119,.18);display:flex;flex-direction:column;gap:7px}.round-banner>div:last-child{border:0}.round-banner span,.round-banner small{font-size:10px;color:#938c7d}.round-banner b{font-size:17px;font-weight:500;color:#d0ad68}.play-layout{display:grid;grid-template-columns:1.5fr .8fr;gap:18px;align-items:start}.picker-panel,.ticket-panel,.play-rules{background:#151d19;border:1px solid rgba(207,179,119,.18);padding:24px}.picker-title{display:flex;justify-content:space-between;align-items:end;gap:12px}.picker-title h2,.ticket-panel h2,.play-rules h2{font-size:21px;font-weight:500;margin:9px 0}.picker-title>span{font-size:12px;color:#d0ad68;text-align:right}.picker-tabs{display:flex;gap:8px;margin:18px 0;flex-wrap:wrap}.picker-tabs button,.picker-actions button{background:transparent;border:1px solid rgba(207,179,119,.2);padding:10px 13px;color:#bdb5a5;font-size:11px;cursor:pointer}.picker-tabs button.selected{background:#d0ad68;color:#111;border-color:#d0ad68}.picker-instruction{font-size:11px;color:#a49d8d;margin:0 0 14px}.number-picker{display:grid;grid-template-columns:repeat(7,minmax(32px,1fr));gap:8px}.number-picker button{aspect-ratio:1;border-radius:50%;border:1px solid rgba(207,179,119,.3);background:#202a23;color:#e8dfcc;font-size:12px;cursor:pointer}.number-picker button:disabled{opacity:.35;cursor:not-allowed}.number-picker button.picked{background:#d0ad68;color:#141710;border-color:#d0ad68;font-weight:700;box-shadow:0 0 0 3px rgba(208,173,104,.14)}.number-picker button.special-picked{background:#8c6ba9;color:white;border-color:#c5a5e3;box-shadow:0 0 0 3px rgba(177,134,211,.16)}.picker-actions{display:flex;justify-content:space-between;margin-top:18px}.picker-actions button:last-child{background:#d0ad68;color:#111;border-color:#d0ad68}.picker-notice,.picker-error{font-size:11px;margin-top:14px;line-height:1.7}.picker-notice{color:#e1c47e}.picker-error{color:#f0a49b}.ticket-panel{position:sticky;top:20px}.ticket-panel>p{font-size:11px;color:#a49d8d}.ticket-balls{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0}.ticket-balls span{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;border:1px solid rgba(207,179,119,.25);color:#827b6e;background:#101612;font-size:13px}.ticket-balls span.filled{background:#d0ad68;color:#111;border-color:#d0ad68}.ticket-row{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid rgba(207,179,119,.14);font-size:10px;color:#a49d8d}.ticket-row b{color:#e8dfcc;font-weight:500;text-align:right}.ticket-row .ticket-special{color:#c5a5e3}.stake-label{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;font-size:11px;color:#d0ad68}.stake-label input{width:100px;padding:9px;background:#101612;border:1px solid rgba(207,179,119,.3);color:#fff}.ticket-submit{width:100%;margin-top:12px;padding:14px;background:#d0ad68;color:#141710;border:0;font-size:11px;font-weight:700;cursor:pointer}.ticket-submit:disabled{background:#4b4a40;color:#999185;cursor:not-allowed}.ticket-login-link{display:block;text-align:center;margin-top:12px;color:#e1c47e;font-size:11px}.ticket-panel>small{display:block;color:#857f72;font-size:9px;line-height:1.8;margin-top:12px}.play-rules{margin-top:18px}.play-rules>div{display:grid;grid-template-columns:repeat(2,1fr);gap:8px 24px}.play-rules p{font-size:11px;line-height:1.9;color:#a49d8d}.play-rules b{color:#d0ad68;margin-right:8px}.play-header .portal-brand small{display:block}@media(max-width:760px){.play-header nav{display:none}.play-layout{grid-template-columns:1fr}.ticket-panel{position:static}.round-banner{grid-template-columns:1fr}.round-banner>div{border-right:0;border-bottom:1px solid rgba(207,179,119,.18)}.play-rules>div{grid-template-columns:1fr}.number-picker{gap:6px}.number-picker button{font-size:11px}.play-heading h1{font-size:32px}.play-header{flex-wrap:wrap}.play-header>.lc-wallet-identity{margin-left:auto}}
+
+/* Explicitly separated main-number and special-number selection zones */
+.number-zone{padding:16px;margin:16px 0;border:1px solid rgba(207,179,119,.22);background:#101713}
+.number-zone.special-zone{border-color:rgba(197,165,227,.42);background:#17131d}
+.number-zone-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.number-zone-heading>div{display:flex;flex-direction:column;gap:5px}
+.number-zone-heading b{font-size:15px;color:#e3c77f;font-weight:600}
+.special-zone .number-zone-heading b{color:#d5b6ed}
+.number-zone-heading small{font-size:10px;color:#a49d8d}
+.number-zone-heading>strong{font-size:12px;color:#e3c77f}
+.special-zone .number-zone-heading>strong{color:#d5b6ed}
+.special-selected-line{margin:14px 0 0;padding-top:12px;border-top:1px solid rgba(197,165,227,.2);font-size:11px;color:#b9adca}
+.special-selected-line b{display:inline-grid;place-items:center;min-width:34px;height:34px;margin-left:8px;padding:0 8px;border-radius:20px;background:#8c6ba9;color:#fff;font-size:13px}
+.ticket-special-row{background:rgba(140,107,169,.1);padding:14px 10px;border:1px solid rgba(197,165,227,.24)}
+.ticket-special-row .ticket-special{display:inline-grid;place-items:center;min-width:38px;min-height:38px;padding:0 8px;border-radius:50%;background:#8c6ba9;color:#fff;font-weight:700;font-size:14px}
+.picker-actions{gap:8px;flex-wrap:wrap}
+.picker-actions button{flex:1}
+@media(max-width:480px){.number-zone{padding:12px}.number-picker{grid-template-columns:repeat(7,minmax(28px,1fr));gap:5px}.number-picker button{font-size:10px}.picker-actions button{padding:9px 7px;font-size:10px}}
+
+/* Compact lively zodiac balls: clear number first, stem/branch and animal beneath. */
+.number-picker button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;min-width:0;aspect-ratio:1;padding:2px;border-radius:50%;font-size:10px;line-height:1.05;transition:transform .16s ease,box-shadow .16s ease}
+.number-picker button:hover:not(:disabled){transform:translateY(-2px) scale(1.04)}
+.number-picker .ball-number{font-size:clamp(15px,1.8vw,19px);font-weight:850;line-height:1.05;letter-spacing:-.03em}
+.number-picker .ball-ganzhi{font-size:9px;font-weight:800;line-height:1.15;margin-top:2px}
+.number-picker .ball-animal{font-size:10px;line-height:1.05}
+.number-picker button.element-wood{border-color:#4d9b70;color:#8fd7a6}
+.number-picker button.element-fire{border-color:#c45e58;color:#ffaaa0}
+.number-picker button.element-earth{border-color:#b99a45;color:#e8cf7f}
+.number-picker button.element-metal{border-color:#aab8bf;color:#e0e8ed}
+.number-picker button.element-water{border-color:#548ec1;color:#9bc9f4}
+.number-picker button.picked{background:#d0ad68;color:#141710;border-color:#f0d48e}
+.number-picker button.special-picked{background:#8c6ba9;color:#fff;border-color:#d8b8f1}
+.zodiac-legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 2px 14px;font-size:10px}
+.zodiac-legend span{display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid currentColor;border-radius:50%;font-weight:800}
+.zodiac-legend .element-wood{color:#8fd7a6}.zodiac-legend .element-fire{color:#ffaaa0}.zodiac-legend .element-earth{color:#e8cf7f}.zodiac-legend .element-metal{color:#e0e8ed}.zodiac-legend .element-water{color:#9bc9f4}
+.zodiac-legend small{color:#929d92;margin-left:4px}
+.play-heading-side{display:flex;align-items:center;gap:12px}
+.play-user-chip{display:flex;align-items:center;gap:9px;padding:8px 12px;border:1px solid rgba(207,179,119,.24);background:#17221b}
+.play-user-chip>span{font-size:24px}
+.play-user-chip>div{display:flex;flex-direction:column;gap:3px}
+.play-user-chip strong{font-size:11px;color:#e8dfcc}
+.play-user-chip small{font-size:9px;color:#9e9889}
+@media(max-width:620px){.play-heading-side{align-items:flex-end;flex-direction:column;gap:8px}.play-user-chip{padding:6px 9px}.number-picker{gap:5px}.number-picker button{padding:1px}.number-picker .ball-number{font-size:15px}.number-picker .ball-ganzhi{font-size:8px}.number-picker .ball-animal{font-size:9px}}
+
+
+/* Single 49-number selection board with a simple main/special mode switch. */
+.selection-mode-switch{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0 12px}
+.selection-mode-switch button{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 15px;border:1px solid rgba(207,179,119,.22);background:#101713;color:#bdb5a5;font-size:12px;cursor:pointer;transition:background .16s,border-color .16s,box-shadow .16s}
+.selection-mode-switch button b{font-size:12px;color:#d0ad68}
+.selection-mode-switch button.selected{background:linear-gradient(115deg,#d0ad68,#967343);border-color:#f1d594;color:#10150f;box-shadow:0 0 0 3px rgba(208,173,104,.12)}
+.selection-mode-switch button.selected b{color:#10150f}
+.selection-mode-switch button.special-tab.selected{background:linear-gradient(115deg,#9874b2,#5e4776);border-color:#cfafe9;color:#fff}
+.selection-mode-switch button.special-tab.selected b{color:#fff}
+.number-zone.single-picker{margin:0;padding:16px 18px;border-color:rgba(207,179,119,.27);background:linear-gradient(145deg,#101a15,#101713)}
+.number-zone.single-picker.special-zone{border-color:rgba(197,165,227,.42);background:linear-gradient(145deg,#17131d,#11141b)}
+.number-zone.single-picker .number-picker{gap:10px;grid-template-columns:repeat(7,minmax(0,1fr))}
+.number-zone.single-picker .number-picker button{width:100%;max-width:none;min-width:0;aspect-ratio:1;border-radius:50%}
+.number-zone.single-picker .number-picker .ball-number{font-size:clamp(17px,1.7vw,22px);line-height:1.05}
+.number-zone.single-picker .number-picker .ball-ganzhi{font-size:clamp(9px,.85vw,11px);margin-top:3px}
+.number-zone.single-picker .number-picker .ball-animal{font-size:clamp(12px,1vw,14px);line-height:1.05;margin-top:1px}
+.number-zone.single-picker .picker-selection-summary{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px 0 0;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);font-size:10px;color:#a49d8d}
+.number-zone.single-picker .picker-selection-summary b{color:#e8dfcc;font-weight:700;letter-spacing:.08em}
+.number-zone.single-picker.special-zone .picker-selection-summary b{color:#d7b5ef}
+@media(max-width:760px){
+  .selection-mode-switch{margin:14px 0 10px}
+  .number-zone.single-picker{padding:12px}
+  .number-zone.single-picker .number-picker{gap:6px}
+  .number-zone.single-picker .number-picker .ball-number{font-size:clamp(15px,4.3vw,18px)}
+  .number-zone.single-picker .number-picker .ball-ganzhi{font-size:9px}
+  .number-zone.single-picker .number-picker .ball-animal{font-size:11px}
+}
+@media(max-width:390px){
+  .number-zone.single-picker .number-picker{gap:4px}
+  .number-zone.single-picker .number-picker .ball-number{font-size:14px}
+  .number-zone.single-picker .number-picker .ball-ganzhi{font-size:8px}
+  .number-zone.single-picker .number-picker .ball-animal{font-size:10px}
+}
