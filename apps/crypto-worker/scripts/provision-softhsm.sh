@@ -29,6 +29,13 @@ softhsm2-util --init-token --free --label "$TOKEN_LABEL" --so-pin "$SOFTHSM_SO_P
 pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFTHSM_PIN" \
   --keypairgen --key-type rsa:3072 --id "$KEY_ID" --label "$KEY_LABEL" --usage-decrypt
 
+OBJECTS="$(pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFTHSM_PIN" --list-objects)"
+printf "%s\n" "$OBJECTS"
+if ! printf "%s\n" "$OBJECTS" | grep -qi "never extractable"; then
+  echo "The private key is not confirmed non-extractable; refusing to continue."
+  exit 1
+fi
+
 pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFTHSM_PIN" \
   --read-object --type pubkey --id "$KEY_ID" --output-file "$KEYS_DIR/draw-encryption-public.der"
 openssl pkey -pubin -inform DER -in "$KEYS_DIR/draw-encryption-public.der" \
