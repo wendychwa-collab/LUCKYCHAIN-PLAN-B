@@ -18,21 +18,29 @@ before(async () => {
 });
 after(async () => { child?.kill("SIGTERM"); try { await unlink(dataFile); } catch {} });
 
-test("health and editable brand settings", async () => {
+test("health and PGP/brand settings", async () => {
   const health = await fetch(base + "/health");
-  assert.equal((await health.json()).ok, true);
-  const save = await fetch(base + "/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ brandName: "PLAN B DEMO" }) });
-  assert.equal((await save.json()).brandName, "PLAN B DEMO");
+  assert.equal((await health.json()).mode, "manual-scheduled-draw");
+  const save = await fetch(base + "/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ brandName: "PLAN B DEMO", pgpPublicKey: "PUBLIC KEY PLACEHOLDER", drawTime: "20:30" }) });
+  const settings = await save.json();
+  assert.equal(settings.brandName, "PLAN B DEMO");
+  assert.equal(settings.pgpPublicKey, "PUBLIC KEY PLACEHOLDER");
+  assert.equal(settings.drawTime, "20:30");
 });
-test("manual draw validation, duplicate prevention and publish confirmation", async () => {
-  const bad = await fetch(base + "/api/draws", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ round: "20261221", mainNumbers: [1,2,3,4,5,6], specialNumber: 6 }) });
+
+test("scheduled draw validation, duplicate prevention and completion", async () => {
+  const scheduledAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const bad = await fetch(base + "/api/draws", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ round: "20261221", mainNumbers: [1,2,3,4,5,6], specialNumber: 6, scheduledAt }) });
   assert.equal(bad.status, 400);
-  const create = await fetch(base + "/api/draws", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ round: "20261221", mainNumbers: [1,2,3,4,5,6], specialNumber: 7 }) });
+  const create = await fetch(base + "/api/draws", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ round: "20261221", mainNumbers: [1,2,3,4,5,6], specialNumber: 7, scheduledAt }) });
   assert.equal(create.status, 201);
   const draw = await create.json();
   assert.match(draw.description, /^PLAN B DEMO/);
-  const duplicate = await fetch(base + "/api/draws", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ round: "20261221", mainNumbers: [8,9,10,11,12,13], specialNumber: 14 }) });
+  assert.equal(draw.status, "scheduled");
+  const next = await fetch(base + "/api/draws/next");
+  assert.equal((await next.json()).round, "20261221");
+  const duplicate = await fetch(base + "/api/draws", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ round: "20261221", mainNumbers: [8,9,10,11,12,13], specialNumber: 14, scheduledAt }) });
   assert.equal(duplicate.status, 409);
-  const confirm = await fetch(base + "/api/draws/20261221/confirm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ txHash: "0x" + "a".repeat(64) }) });
-  assert.equal((await confirm.json()).status, "published");
+  const complete = await fetch(base + "/api/draws/20261221/complete", { method: "POST" });
+  assert.equal((await complete.json()).status, "completed");
 });
