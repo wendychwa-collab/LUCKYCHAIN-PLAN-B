@@ -18,10 +18,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: sudo apt-get update && sudo apt-get install -y softhsm2 opensc libsofthsm2-dev
-      - run: npm install --workspaces=false --verbose
+      - name: Install SoftHSM test dependencies
+        run: sudo apt-get update && sudo apt-get install -y softhsm2 opensc libsofthsm2-dev
+      - name: Install worker dependencies
+        run: npm install --workspaces=false
         working-directory: apps/crypto-worker
-      - run: npm test -- --test-reporter=spec
+      - name: Run worker tests and preserve diagnostics
         working-directory: apps/crypto-worker
         env:
           RUN_SOFTHSM_INTEGRATION: "1"
+        run: |
+          set +e
+          npm test -- --test-reporter=spec > worker-test.log 2>&1
+          RESULT=$?
+          cat worker-test.log
+          {
+            echo "PLAN B crypto-worker test output"
+            cat worker-test.log
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$RESULT"
+      - name: Upload worker test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-b-crypto-worker-test-log
+          path: apps/crypto-worker/worker-test.log
+          if-no-files-found: ignore
+          retention-days: 3
