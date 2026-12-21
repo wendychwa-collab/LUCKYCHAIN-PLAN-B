@@ -50,7 +50,7 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }
           hashAlg: pkcs11js.CKM_SHA256,
           mgf: pkcs11js.CKG_MGF1_SHA256,
           source: pkcs11js.CKZ_DATA_SPECIFIED,
-          sourceData: Buffer.alloc(0)
+          sourceData: null
         }
       };
       pkcs11.C_DecryptInit(session, mechanism, privateKey);
