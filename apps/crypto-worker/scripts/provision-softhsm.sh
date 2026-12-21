@@ -31,7 +31,7 @@ pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFT
 
 OBJECTS="$(pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFTHSM_PIN" --list-objects)"
 printf "%s\n" "$OBJECTS"
-if ! printf "%s\\n" "$OBJECTS" | grep -qi "never extractable" || ! printf "%s\\n" "$OBJECTS" | grep -qi "always sensitive"; then
+if ! printf "%s\n" "$OBJECTS" | grep -qi "never extractable" || ! printf "%s\n" "$OBJECTS" | grep -qi "always sensitive"; then
   echo "The private key is not confirmed sensitive and non-extractable; refusing to continue."
   exit 1
 fi
