@@ -1,7 +1,7 @@
 import pkcs11js from "pkcs11js";
 
-export function createSoftHsmDecryptor({ modulePath, pin, keyLabel }) {
-  if (!modulePath || !pin || !keyLabel) throw new Error("PKCS#11 module, token PIN and key label are required");
+export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }) {
+  if (!modulePath || !pin || !keyLabel || !tokenLabel) throw new Error("PKCS#11 module, token PIN, token label and key label are required");
   const pkcs11 = new pkcs11js.PKCS11();
   let initialized = false;
   let session;
@@ -12,12 +12,13 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel }) {
     pkcs11.C_Initialize();
     initialized = true;
     const slots = pkcs11.C_GetSlotList(true);
-    if (!slots.length) throw new Error("No initialized SoftHSM token was found");
-    session = pkcs11.C_OpenSession(slots[0], pkcs11js.CKF_SERIAL_SESSION);
+    const slot = slots.find((candidate) => String(pkcs11.C_GetTokenInfo(candidate).label || "").trim() === tokenLabel);
+    if (!slot) throw new Error("SoftHSM token not found: " + tokenLabel);
+    session = pkcs11.C_OpenSession(slot, pkcs11js.CKF_SERIAL_SESSION);
     pkcs11.C_Login(session, pkcs11js.CKU_USER, pin);
     pkcs11.C_FindObjectsInit(session, [
       { type: pkcs11js.CKA_CLASS, value: pkcs11js.CKO_PRIVATE_KEY },
-      { type: pkcs11js.CKA_LABEL, value: Buffer.from(keyLabel, "utf8") }
+      { type: pkcs11js.CKA_LABEL, value: keyLabel }
     ]);
     const found = pkcs11.C_FindObjects(session, 2);
     pkcs11.C_FindObjectsFinal(session);
@@ -39,7 +40,8 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel }) {
       if (!session || !privateKey) open();
       const mechanism = {
         mechanism: pkcs11js.CKM_RSA_PKCS_OAEP,
-        params: {
+        parameter: {
+          type: pkcs11js.CK_PARAMS_RSA_OAEP,
           hashAlg: pkcs11js.CKM_SHA256,
           mgf: pkcs11js.CKG_MGF1_SHA256,
           source: pkcs11js.CKZ_DATA_SPECIFIED,
@@ -47,7 +49,7 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel }) {
         }
       };
       pkcs11.C_DecryptInit(session, mechanism, privateKey);
-      return pkcs11.C_Decrypt(session, Buffer.from(wrappedKey, "base64"));
+      return pkcs11.C_Decrypt(session, Buffer.from(wrappedKey, "base64"), Buffer.alloc(4096));
     },
     close
   };
