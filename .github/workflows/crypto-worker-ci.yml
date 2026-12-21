@@ -19,8 +19,9 @@ jobs:
         with:
           node-version: 22
       - run: sudo apt-get update && sudo apt-get install -y softhsm2 opensc libsofthsm2-dev
-      - run: npm install
-      - run: npm test
+      - run: npm install --workspaces=false --verbose
+        working-directory: apps/crypto-worker
+      - run: npm test -- --test-reporter=spec
         working-directory: apps/crypto-worker
         env:
           RUN_SOFTHSM_INTEGRATION: "1"
