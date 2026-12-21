@@ -29,9 +29,9 @@ if (projectId && wagmiAdapter) {
     networks,
     defaultNetwork: bscTestnet,
     metadata: {
-      name: "台灣六合彩",
-      description: "台灣六合彩 Web3 用戶中心",
-      url: typeof window === "undefined" ? "https://luckychain-poc-round2.vercel.app" : window.location.origin,
+      name: "LUCKYCHAIN",
+      description: "LUCKYCHAIN PLAN B Web3 test interface",
+      url: typeof window === "undefined" ? "https://example.com" : window.location.origin,
       icons: [],
     },
     featuredWalletIds: [
