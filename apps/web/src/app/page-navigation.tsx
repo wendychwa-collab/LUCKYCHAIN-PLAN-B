@@ -31,7 +31,7 @@ export default function PageNavigation() {
       <button type="button" onClick={goBack} className="lc-page-back">
         <span aria-hidden="true">←</span><span>返回上一頁</span>
       </button>
-      <span className="lc-page-current">{pageNames[pathname] ?? "台灣六合彩"}</span>
+      <span className="lc-page-current">{pageNames[pathname] ?? "LUCKYCHAIN"}</span>
       <Link href="/" className="lc-page-home"><span aria-hidden="true">⌂</span><span>首頁</span></Link>
       <WalletIdentity compact />
     </div>
