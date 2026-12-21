@@ -178,7 +178,9 @@ export default function HomePage() {
 
   const dateInfo = ganzhiDate(now);
 
-  useEffect(() => { let active = true; const loadNext = () => fetch(PLAN_B_API + "/api/draws/next", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active) setScheduledDraw(data); }).catch(() => {}); void loadNext(); const timer = window.setInterval(loadNext, 15000); return () => { active = false; window.clearInterval(timer); }; }, []);\n\n  useEffect(() => { let active = true; fetch("/api/v1/prize-pool/current", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active && data) setPrizePool(data); }).catch(() => { if (active) setPrizePool(null); }); return () => { active = false; }; }, []);
+  useEffect(() => { let active = true; const loadNext = () => fetch(PLAN_B_API + "/api/draws/next", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active) setScheduledDraw(data); }).catch(() => {}); void loadNext(); const timer = window.setInterval(loadNext, 15000); return () => { active = false; window.clearInterval(timer); }; }, []);
+
+  useEffect(() => { let active = true; fetch("/api/v1/prize-pool/current", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active && data) setPrizePool(data); }).catch(() => { if (active) setPrizePool(null); }); return () => { active = false; }; }, []);
 
   return (
     <main className="lc-home" data-locale-managed="true">
