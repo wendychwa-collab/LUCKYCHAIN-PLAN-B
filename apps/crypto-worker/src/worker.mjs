@@ -21,7 +21,7 @@ async function processManifest(file) {
   const ownerPublicKey = await readFile(ownerPublicKeyFile, "utf8");
   await verifyOwnerSignature(manifest, ownerPublicKey);
   const round = String(manifest.round || "");
-  if (!/^\\d{1,32}$/.test(round) || BigInt(round) <= 0n) throw new Error("Signed round identifier is invalid");
+  if (!/^\d{1,32}$/.test(round) || BigInt(round) <= 0n) throw new Error("Signed round identifier is invalid");
   const releaseAt = Date.parse(manifest.releaseAt);
   if (!Number.isFinite(releaseAt)) throw new Error("Signed releaseAt timestamp is invalid");
   if (Date.now() < releaseAt) return;
