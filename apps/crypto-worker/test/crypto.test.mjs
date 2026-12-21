@@ -14,6 +14,8 @@ test("hybrid envelope decrypts with the matching RSA private key", () => {
   const envelope = { algorithm: "RSA-OAEP-256+A256GCM", wrappedKey: wrappedKey.toString("base64"), iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), ciphertext: ciphertext.toString("base64") };
   const clear = decryptEnvelope(envelope, (encoded) => privateDecrypt({ key: pair.privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(encoded, "base64")));
   assert.deepEqual(clear, JSON.parse(plaintext.toString("utf8")));
+  const wrongPair = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
+  assert.throws(() => decryptEnvelope(envelope, (encoded) => privateDecrypt({ key: wrongPair.privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(encoded, "base64"))));
 });
 
 test("hybrid envelope rejects tampering", () => {
