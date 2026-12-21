@@ -141,7 +141,7 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
     : active
       ? "五行星軌運行 · 平碼逐顆揭曉 " + Math.min(step+1,6) + "/6"
       : special
-        ? "本輪演示完成 · 七個號碼已全部展示"
+        ? "本輪開獎完成 · 七個號碼已全部展示"
         : "五行星軌待命 · 等待開啟舞台";
   const countdown = String(Math.floor(specialRemaining/60)).padStart(2,"0") + ":" + String(specialRemaining%60).padStart(2,"0");
   const specialElapsed = Math.max(0, specialDelayMs - specialRemaining * 1000);
@@ -246,7 +246,7 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
 
     <div className="lc-stage-controls">
       <button type="button" onClick={start} disabled={active || activeDrawNumbers.length !== 7}>{t(activeDrawNumbers.length===7?(revealed.length===7?"再次播放本期開獎":"等待預定時間自動開獎"):"等待後台建立開獎計劃")}</button>
-      <button type="button" className="secondary" onClick={stop} disabled={!active}>{t("停止預覽")}</button>
+      <button type="button" className="secondary" onClick={stop} disabled={!active}>{t("停止開獎動畫")}</button>
       <span className="lc-stage-controls-hint">{t(label)}</span>
     </div>
     <p className="lc-draw-note">{t(waitingForSpecial ? "平碼已全部公布，正在進行 15–30 秒壓軸倒數。" : "本測試版的七個號碼由 OWNER 預先錄入；前端在設定時間按六個平码與一個特码的顺序逐颗揭晓，不连接区块链。")}</p>
