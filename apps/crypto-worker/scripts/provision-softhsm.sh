@@ -31,7 +31,7 @@ pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFT
 
 pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFTHSM_PIN" \
   --read-object --type pubkey --id "$KEY_ID" --output-file "$KEYS_DIR/draw-encryption-public.der"
-openssl pkey -pubin -inform DER -in "$(pwd)/keys/draw-encryption-public.der" \
+openssl pkey -pubin -inform DER -in "$KEYS_DIR/draw-encryption-public.der" \
   -out "$KEYS_DIR/draw-encryption-public.pem"
 
 echo "SoftHSM test token and RSA key created. Only the public key was exported."
