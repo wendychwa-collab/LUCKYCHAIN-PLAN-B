@@ -47,6 +47,9 @@ export default function PlanBAdminPage() {
     try {
       if(!privateKey.trim()||!ciphertext.trim())throw new Error("请先粘贴 PGP 私钥及加密号码密文。");
       const privateKeyObj=await openpgp.readPrivateKey({armoredKey:privateKey.trim()});
+      if(!publicKey.trim())throw new Error("请先在基本设置中保存对应的 PGP 公钥。");
+      const savedPublicKey=await openpgp.readKey({armoredKey:publicKey.trim()});
+      if(savedPublicKey.getFingerprint()!==privateKeyObj.toPublic().getFingerprint())throw new Error("当前私钥与后台保存的 PGP 公钥不是同一组密钥。");
       const unlockedKey=privateKeyObj.isDecrypted()?privateKeyObj:await openpgp.decryptKey({privateKey:privateKeyObj,passphrase});
       const message=await openpgp.readMessage({armoredMessage:ciphertext.trim()});
       const result=await openpgp.decrypt({message,decryptionKeys:unlockedKey});
@@ -64,8 +67,10 @@ export default function PlanBAdminPage() {
     try{
       if(!decrypted)throw new Error("请先完成 PGP 解密，确认号码后才能建立开奖计划。");
       if(!scheduledAt)throw new Error("请选择开奖日期与时间。");
-      const date=new Date(scheduledAt);
-      if(Number.isNaN(date.getTime()))throw new Error("开奖时间格式无效。");
+      const parts=scheduledAt.match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})$/);
+      if(!parts)throw new Error("开奖时间格式无效。");
+      const [,yy,mm,dd,hh,mi]=parts;
+      const date=new Date(Date.UTC(Number(yy),Number(mm)-1,Number(dd),Number(hh)-8,Number(mi)));
       const r=await fetch(API+"/api/draws",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({round,mainNumbers:main.split(/[,，\s]+/).filter(Boolean).map(Number),specialNumber:Number(special),scheduledAt:date.toISOString()})});
       const data=await r.json();if(!r.ok)throw new Error(data.error);
       setStatus("开奖计划已建立。前端开奖机将在设定时间自动启动，并按这组号码逐颗揭晓。");
