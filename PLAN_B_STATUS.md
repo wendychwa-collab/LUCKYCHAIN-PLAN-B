@@ -17,7 +17,11 @@
 - OWNER authentication and HTTPS deployment controls still need to be added before exposing the admin to the public internet.
 - Legacy frontend pages outside the homepage, admin, and results archive may still contain old prototype content and have not all been converted to the new manual-draw API.
 
+## Verification status
+- GitHub Actions has started the updated CI workflow, but the latest run reports both jobs as failed. The connected GitHub interface did not provide job steps/logs, so the cause is not yet established.
+- Do not treat the current code as a verified passing build or a deployed test site.
+
 ## Next verification steps
-1. Run API smoke tests and Next.js production build.
+1. Diagnose the GitHub Actions job failure, then run API smoke tests and the Next.js production build.
 2. Configure a free-tier API host and free-tier frontend host, with no paid resources.
 3. Verify PGP key-pair matching, encrypted payload parsing, scheduled trigger, exact seven-number reveal, and result archive end to end.
