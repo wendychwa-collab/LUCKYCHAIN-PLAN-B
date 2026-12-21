@@ -12,4 +12,6 @@ const generated = await openpgp.generateKey({
 });
 await writeFile(resolve(directory, "test-owner-private.asc"), generated.privateKey, { flag: "wx", mode: 0o600 });
 await writeFile(resolve(directory, "test-owner-public.asc"), generated.publicKey, { flag: "wx", mode: 0o644 });
+const publicKey = await openpgp.readKey({ armoredKey: generated.publicKey });
+await writeFile(resolve(directory, "test-owner-public-fingerprint.txt"), publicKey.getFingerprint().toUpperCase(), { flag: "wx", mode: 0o644 });
 console.log("Generated disposable TEST OWNER key pair. Do not use it for real draws.");
