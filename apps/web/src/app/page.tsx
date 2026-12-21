@@ -205,7 +205,7 @@ export default function HomePage() {
         </aside>
 
         <section className="lc-stage" aria-label={t("首頁逐顆開獎展示")}>
-          <div className="lc-stage-top"><span>{t("手動定時開獎 · 逐顆揭曉")}</span><span>{locale === "en" ? "SCHEDULED / GMT+8" : locale === "zh-CN" ? "每日 · 21:00 GMT+8" : "每日 · 21:00 GMT+8"}</span></div>
+          <div className="lc-stage-top"><span>{t("手動定時開獎 · 逐顆揭曉")}</span><span>{locale === "en" ? "SCHEDULED / GMT+8" : locale === "zh-CN" ? "依后台设定时间 · GMT+8" : "每日 · 21:00 GMT+8"}</span></div>
           <div className="lc-year-cycle-banner" aria-label={t("年度號碼干支換碼規則")}>
             <div className="lc-year-cycle-primary">
               <span>{locale === "en" ? "ANNUAL GANZHI ANCHOR · LI CHUN RESET" : locale === "zh-CN" ? "年度干支基准 · 立春换码" : "年度干支基準 · 立春換碼"}</span>
