@@ -21,7 +21,7 @@ The current repository legacy API still accepts plaintext draws and has no OWNER
 Requires Node.js 20+, Docker or a Linux host, and SoftHSM2/OpenSC packages. All components are free/open source. The worker itself makes no paid cloud calls.
 
 1. Install SoftHSM2 and OpenSC (softhsm2-util and pkcs11-tool).
-2. Create a local token and generate a non-extractable RSA key pair using the provisioning script in the next implementation step.
+2. Create a local token and generate a non-extractable RSA key pair using scripts/provision-softhsm.sh.
 3. Export only the token public key for OWNER-side encryption.
 4. Place the OWNER public signing key at the configured OWNER_PUBLIC_KEY_FILE path.
 5. Put signed manifest JSON files into QUEUE_DIR; the worker ignores them until signed releaseAt.
