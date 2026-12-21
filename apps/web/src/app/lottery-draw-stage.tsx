@@ -38,9 +38,11 @@ type Props = {
   onStart?: () => void;
   onStop?: () => void;
   onReveal?: (number:number,slot:number) => void;
+  drawNumbers?: number[];
+  autoStartAt?: string | null;
 };
 
-export default function LotteryDrawStage({ balls,onStart,onStop,onReveal }: Props) {
+export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNumbers,autoStartAt }: Props) {
   const locale = useSiteLocale();
   const t = (value: string) => translateSiteText(value, locale);
   const [active,setActive] = useState(false);
@@ -53,6 +55,9 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal }: Prop
   const [focusSearching,setFocusSearching] = useState(false);
   const [beamMotion,setBeamMotion] = useState<BeamMotion[]>(DEFAULT_BEAM_MOTION);
   const callbacks = useRef({ onReveal, onStop });
+  const activeDrawNumbers = drawNumbers?.length === 7 ? drawNumbers : DEMO_DRAW;
+  const startedSchedule = useRef<string | null>(null);
+  const startRef = useRef<() => void>(() => {});
   callbacks.current = { onReveal, onStop };
 
   const ballsByElement = useMemo(() => {
@@ -75,7 +80,7 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal }: Prop
     const delay = step===6 ? specialDelayMs : (step===0 ? 3800 : 4200);
     let advanceTimer: number | undefined;
     const timer=window.setTimeout(()=>{
-      const number=DEMO_DRAW[step];
+      const number=activeDrawNumbers[step];
       setCurrent(number);
       setRevealed(prev=>[...prev,number]);
       setFocusSearching(false);
@@ -87,7 +92,7 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal }: Prop
       window.clearTimeout(timer);
       if(advanceTimer!==undefined) window.clearTimeout(advanceTimer);
     };
-  },[active,step,specialDelayMs]);
+  },[active,step,specialDelayMs,activeDrawNumbers]);
 
   useEffect(()=>{
     if(!waitingForSpecial){setSpecialRemaining(0);return;}
@@ -110,6 +115,20 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal }: Prop
     setActive(true);
     onStart?.();
   };
+  startRef.current = start;
+  useEffect(()=>{
+    if(!autoStartAt) return;
+    const check=()=>{
+      if(Date.now() >= Date.parse(autoStartAt) && startedSchedule.current !== autoStartAt){
+        startedSchedule.current = autoStartAt;
+        startRef.current();
+      }
+    };
+    check();
+    const timer=window.setInterval(check,1000);
+    return ()=>window.clearInterval(timer);
+  },[autoStartAt]);
+
   const stop=()=>{
     setActive(false);
     setStep(-1);
