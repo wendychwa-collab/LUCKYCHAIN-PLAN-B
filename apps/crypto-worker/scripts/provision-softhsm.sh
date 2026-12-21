@@ -6,11 +6,12 @@ set -euo pipefail
 TOKEN_DIR="${TOKEN_DIR:-$(pwd)/softhsm/tokens}"
 CONF_DIR="${CONF_DIR:-$(pwd)/softhsm}"
 MODULE="${PKCS11_MODULE:-/usr/lib/softhsm/libsofthsm2.so}"
+KEYS_DIR="${KEYS_DIR:-$(pwd)/keys}"
 TOKEN_LABEL="${PKCS11_TOKEN_LABEL:-planb-test}"
 KEY_LABEL="${PKCS11_KEY_LABEL:-planb-draw-decrypt}"
 KEY_ID="${PKCS11_KEY_ID:-01}"
 
-mkdir -p "$TOKEN_DIR" "$CONF_DIR" "$(pwd)/keys"
+mkdir -p "$TOKEN_DIR" "$CONF_DIR" "$KEYS_DIR"
 cat > "$CONF_DIR/softhsm2.conf" <<EOF
 directories.tokendir = $TOKEN_DIR
 objectstore.backend = file
@@ -29,9 +30,9 @@ pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFT
   --keypairgen --key-type rsa:3072 --id "$KEY_ID" --label "$KEY_LABEL" --usage-decrypt
 
 pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFTHSM_PIN" \
-  --read-object --type pubkey --id "$KEY_ID" --output-file "$(pwd)/keys/draw-encryption-public.der"
+  --read-object --type pubkey --id "$KEY_ID" --output-file "$KEYS_DIR/draw-encryption-public.der"
 openssl pkey -pubin -inform DER -in "$(pwd)/keys/draw-encryption-public.der" \
-  -out "$(pwd)/keys/draw-encryption-public.pem"
+  -out "$KEYS_DIR/draw-encryption-public.pem"
 
 echo "SoftHSM test token and RSA key created. Only the public key was exported."
 echo "Keep the token directory and PIN local; never commit them."
