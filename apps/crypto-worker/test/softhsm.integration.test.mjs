@@ -52,6 +52,7 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
         ...env,
         SOFTHSM2_CONF: join(confDir, "softhsm2.conf"),
         OWNER_PUBLIC_KEY_FILE: join(keysDir, "test-owner-public.asc"),
+        OWNER_PUBLIC_KEY_FINGERPRINT: (await readFile(join(keysDir, "test-owner-public-fingerprint.txt"), "utf8")).trim(),
         QUEUE_DIR: queueDir,
         RELEASED_DIR: releasedDir,
         POLL_INTERVAL_MS: "250"
@@ -68,7 +69,7 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
       assert.equal(released.specialNumber, 19);
       assert.equal(released.round, "10001");
       assert.equal(released.signedManifest.round, "10001");
-      assert.equal(await verifyOwnerSignature(released.signedManifest, await readFile(join(keysDir, "test-owner-public.asc"), "utf8")), true);
+      assert.equal(await verifyOwnerSignature(released.signedManifest, await readFile(join(keysDir, "test-owner-public.asc"), "utf8"), (await readFile(join(keysDir, "test-owner-public-fingerprint.txt"), "utf8")).trim()), true);
       assert.equal(released.commitment, calculateCommitment({ round: released.round, mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, nonce: released.nonce }));
     } finally {
       worker.kill("SIGTERM");
