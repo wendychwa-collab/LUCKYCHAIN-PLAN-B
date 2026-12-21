@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+softhsm/
+keys/
+data/
+*.token
+*.pem
+*.key
+*.asc
