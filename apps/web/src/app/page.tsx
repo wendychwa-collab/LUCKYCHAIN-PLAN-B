@@ -284,7 +284,7 @@ export default function HomePage() {
               </div>
             </div>
           </section>
-          <div className="lc-demo-disclaimer">{t("目前為前端逐顆揭曉視覺展示，展示資料並非真實開獎結果；Chainlink VRF、正式獎期服務及鏈上結果尚未接通。正式版本將由伺服器獎期狀態自動觸發，並以 VRF 回調為隨機依據。")}</div>
+          <div className="lc-demo-disclaimer">{t("目前為 PLAN B 手動定時測試版；開獎號碼由 OWNER 預先錄入，前端在設定時間逐顆揭曉。本階段不連接區塊鏈。")}</div>
         </section>
 
 
