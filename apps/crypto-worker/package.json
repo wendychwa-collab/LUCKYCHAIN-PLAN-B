@@ -1,0 +1,9 @@
+{
+  "name": "@luckychain/plan-b-crypto-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node src/worker.mjs", "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "openpgp": "^6.2.2", "pkcs11js": "^2.1.6" }
+}
