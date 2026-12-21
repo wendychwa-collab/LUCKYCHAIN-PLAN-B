@@ -36,3 +36,14 @@
 - SoftHSM2 is software emulation, not a physical HSM. Its token files and PIN remain on the same host; a host administrator or compromised host may bypass the worker timer and decrypt early. The time check is application logic, not a hardware-enforced release policy.
 - GitHub Actions worker CI has failed on the latest visible runs. The connected GitHub interface did not expose the job logs; diagnostic artifact capture has been added, so test status remains unverified until a readable run passes.
 - Next steps: diagnose and pass the SoftHSM integration test; then add an authenticated, private worker-to-API result handoff and replace the existing public plaintext draw-creation path. Do not expose the current API/admin publicly before that hardening.
+
+## Follow-up validation work (2026-12-22)
+
+- Corrected the PKCS#11 RSA-OAEP empty source-data parameter to NULL, matching the pkcs11js SoftHSM example.
+- Provisioning now explicitly requests a sensitive private key and checks for both "always sensitive" and "never extractable" attributes before exporting the public key.
+- The worker's released result now carries the original signed encrypted manifest so an independent client can verify the OWNER signature itself; the integration test now performs this independent signature and commitment check.
+- Corrected a test assertion whose expected error text did not match the validation message.
+- CI now uses Node.js 20 LTS and has a runner-start diagnostic step.
+- A draft PR #1 was opened for review only: https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/pull/1. It is not merged.
+- Latest observable GitHub Actions job for the earlier CI commit completed as failure with zero recorded steps and no downloadable job log. A rerun was requested. This is not evidence that the crypto tests themselves failed; the runner/job-start problem must be distinguished from test failures.
+- Stage 1 is still NOT accepted: the SoftHSM end-to-end test must complete successfully in a real runner before API integration begins.
