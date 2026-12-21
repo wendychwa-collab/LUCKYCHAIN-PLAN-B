@@ -47,3 +47,7 @@
 - A draft PR #1 was opened for review only: https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/pull/1. It is not merged.
 - Latest observable GitHub Actions job for the earlier CI commit completed as failure with zero recorded steps and no downloadable job log. A rerun was requested. This is not evidence that the crypto tests themselves failed; the runner/job-start problem must be distinguished from test failures.
 - Stage 1 is still NOT accepted: the SoftHSM end-to-end test must complete successfully in a real runner before API integration begins.
+
+- Additional trust-root hardening: the worker now requires the OWNER public-key fingerprint to be pinned separately from the public-key file. The integration test generates and pins a disposable test fingerprint, and includes a negative test for a substituted fingerprint.
+- The crypto worker has been removed from the root npm workspaces so the existing website/API dependency installation is unaffected during this isolated test phase.
+- The worker's integration test also asserts that the queued manifest has no plaintext main/special number fields and that the released package includes the original signed manifest for independent verification.
