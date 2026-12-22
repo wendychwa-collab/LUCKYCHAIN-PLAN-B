@@ -19,7 +19,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 function pemToBytes(pem: string): Uint8Array {
-  const body = pem.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\\s/g, "");
+  const body = pem.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s/g, "");
   return Uint8Array.from(atob(body), (char) => char.charCodeAt(0));
 }
 function bytesToHex(bytes: Uint8Array): string {
@@ -86,12 +86,12 @@ export default function PlanBAdminPage() {
     try{
       if(!decrypted)throw new Error("请先完成 PGP 解密，确认号码后才能建立开奖计划。");
       if(!scheduledAt)throw new Error("请选择开奖日期与时间。");
-      const parts=scheduledAt.match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})$/);
+      const parts=scheduledAt.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
       if(!parts)throw new Error("开奖时间格式无效。");
       const [,yy,mm,dd,hh,mi]=parts;
       const date=new Date(Date.UTC(Number(yy),Number(mm)-1,Number(dd),Number(hh)-8,Number(mi)));
       if(Number.isNaN(date.getTime())||date.getTime()<=Date.now())throw new Error("开奖时间必须是未来时间。");
-      const numbers=main.split(/[,，\\s]+/).filter(Boolean).map(Number);
+      const numbers=main.split(/[,，\s]+/).filter(Boolean).map(Number);
       const specialNumber=Number(special);
       if(numbers.length!==6||[...numbers,specialNumber].some(n=>!Number.isInteger(n)||n<1||n>49)||new Set([...numbers,specialNumber]).size!==7) throw new Error("号码必须是 1–49 的七个不同号码。");
 
