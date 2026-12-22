@@ -102,7 +102,7 @@ function auditWrite(req, res, requestId) {
 function send(res, status, data) {
   const headers = {
     "content-type": "application/json; charset=utf-8",
-    "access-control-allow-headers": "content-type, authorization",
+    "access-control-allow-headers": "content-type, authorization, x-csrf-token",
     "access-control-allow-methods": "GET,POST,PUT,OPTIONS",
     "vary": "Origin",
     "cache-control": "no-store"
