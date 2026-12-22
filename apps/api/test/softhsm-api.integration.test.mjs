@@ -35,7 +35,8 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     PKCS11_KEY_LABEL: "planb-draw-decrypt",
     PKCS11_KEY_ID: "01",
     QUEUE_DIR: queueDir,
-    RELEASED_DIR: releasedDir
+    RELEASED_DIR: releasedDir,
+    PLANB_ADMIN_TOKEN: "test-owner-token"
   };
 
   const run = (command, args, options = {}) => {
