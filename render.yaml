@@ -55,7 +55,7 @@ services:
       - key: OWNER_PUBLIC_KEY_FINGERPRINT
         value: 7570902B82E9D8910A53D1DE1BC04B9ABB96AD3C
       - key: CORS_ORIGIN
-        value: https://luckychain-plan-b-n59b006xq-wendychwa-collab.vercel.app
+        value: https://luckychain-plan-b-web-git-deploy-secure-46d682-wendychwa-collab.vercel.app
       - key: PKCS11_TOKEN_LABEL
         value: planb-staging
       - key: PKCS11_KEY_LABEL
