@@ -39,3 +39,14 @@ jobs:
           uname -a
           node --version
           date -u
+
+  runner-diagnostic-windows:
+    runs-on: windows-latest
+    timeout-minutes: 3
+    steps:
+      - name: Bare Windows hosted runner allocation check
+        run: |
+          Write-Output "PLAN B Windows hosted runner allocation check"
+          $PSVersionTable.PSVersion
+          node --version
+          Get-Date -AsUTC
