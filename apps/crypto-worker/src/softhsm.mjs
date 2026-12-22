@@ -41,6 +41,10 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }
   }
 
   return {
+    ready() {
+      if (!session || !privateKey) open();
+      return true;
+    },
     decrypt(wrappedKey) {
       if (!session || !privateKey) open();
       const mechanism = {
