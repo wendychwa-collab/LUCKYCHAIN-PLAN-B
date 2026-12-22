@@ -67,6 +67,7 @@ jobs:
             "$WORK_DIR/owner-private.asc" \
             "$RELEASE_AT" \
             "$WORK_DIR/manifest.json"
+          jq -c '{manifest: .}' "$WORK_DIR/manifest.json" > "$WORK_DIR/request.json"
 
           echo "PLANB_E2E_WORK_DIR=$WORK_DIR" >> "$GITHUB_ENV"
           echo "PLANB_E2E_ROUND=$ROUND" >> "$GITHUB_ENV"
@@ -80,7 +81,7 @@ jobs:
             --request POST \
             --header "content-type: application/json" \
             --header "authorization: Bearer $PLANB_ADMIN_TOKEN" \
-            --data-binary @"$PLANB_E2E_WORK_DIR/manifest.json" \
+            --data-binary @"$PLANB_E2E_WORK_DIR/request.json" \
             "$PLANB_API_URL/api/draws")"
           if [[ "$STATUS" != "201" ]]; then
             echo "Remote API rejected the synthetic manifest (HTTP $STATUS)."
