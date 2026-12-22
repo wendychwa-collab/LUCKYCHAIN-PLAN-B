@@ -71,7 +71,7 @@ async function makeSignedManifest(round = "20261221") {
 test("health and PGP/brand settings", async () => {
   const unauthorized = await fetch(base + "/api/settings", {
     method: "PUT",
-    headers: { "content-type": "application/json", authorization: "Bearer test-owner-token" },
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({ brandName: "UNAUTHORIZED" })
   });
   assert.equal(unauthorized.status, 401);
