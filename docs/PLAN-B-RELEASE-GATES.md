@@ -11,20 +11,18 @@ This document is the acceptance checklist for the current API/Worker hardening P
 - [x] HSM performs the RSA private operation without exporting the private key.
 - [x] Worker validates the draw and commitment, then writes a release record.
 - [x] API independently verifies the OWNER signature and commitment before reporting completion.
-- [x] Independent Worker release test and API end-to-end test passed on commit `3a81bf551b0a6369dc843d6e2a74e100645e3afc`.
-- [ ] Re-run these checks on the latest PR head after subsequent API release-metadata validation changes.
+- [x] Independent Worker release test and API end-to-end test passed on the latest validated PR head `e9ef2df556ba71a40bed1ac94ee3e2371463bfa8`.
 
-Evidence: [Crypto Worker CI run 51015276897](https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/actions/runs/51015276897).
+Evidence: [Latest Crypto Worker CI run 51015732638](https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/actions/runs/51015732638).
 
 ## 2. Web ↔ API contract
 
 - [x] Homepage no longer sends an unauthenticated redundant completion POST; it refreshes the next-draw endpoint, which syncs verified releases.
 - [x] API draw-list response includes the configured brand name expected by the results page.
 - [x] API smoke tests cover the brand mapping, write authorization, plaintext rejection, duplicate rounds, and body-size limit.
-- [x] Web production build and API smoke tests passed on commit `3a81bf551b0a6369dc843d6e2a74e100645e3afc`.
-- [ ] Re-run after latest API release metadata and internal-error response changes.
+- [x] Web production build and API smoke tests passed on the latest validated PR head `e9ef2df556ba71a40bed1ac94ee3e2371463bfa8`.
 
-Evidence: [PLAN B CI run 51014398916](https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/actions/runs/51014398916).
+Evidence: [Latest PLAN B CI run 51015732466](https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/actions/runs/51015732466).
 
 ## 3. Security controls
 
@@ -45,14 +43,14 @@ Evidence: [PLAN B CI run 51014398916](https://github.com/wendychwa-collab/LUCKYC
 - [x] Worker recovers if the release file was committed but the queue marker was not renamed before a process stop.
 - [x] API serializes state mutations to prevent concurrent requests from overwriting each other's draw records.
 - [x] Concurrent distinct-round submission test passed on commit `c77723f8a4ae46d116608e52dfdf59b5db2fc3cc`.
-- [x] Crash-recovery scenario passed in the SoftHSM integration test on commit `c77723f8a4ae46d116608e52dfdf59b5db2fc3cc`.
+- [x] Crash-recovery scenario passed in the SoftHSM integration test on commit `e9ef2df556ba71a40bed1ac94ee3e2371463bfa8`.
 - [ ] Add durable transactional queue/state storage, multi-instance locking, dead-letter/quarantine handling, and an automatic process supervisor.
 
-Evidence: [Crypto Worker CI run 51014398893](https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/actions/runs/51014398893).
+Evidence: [Latest Crypto Worker CI run 51015732638](https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/actions/runs/51015732638).
 
 ## 5. Deployment gate
 
-- [ ] Latest PR head passes both workflows.
+- [x] Latest PR head passes both workflows: [PLAN B CI](https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/actions/runs/51015732466) and [Crypto Worker CI](https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/actions/runs/51015732638).
 - [ ] Review all remaining PR changes and security-sensitive code.
 - [ ] Configure persistent storage and backup/restore testing.
 - [ ] Configure production-grade OWNER authentication, rate limits, audit logs, monitoring, alerting, and process supervision.
