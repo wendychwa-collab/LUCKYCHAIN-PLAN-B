@@ -234,12 +234,14 @@ const server = createServer(async (req, res) => {
     if (req.method === "OPTIONS") return send(res, 204, {});
     const url = new URL(req.url || "/", "http://localhost");
     if (req.method === "GET" && url.pathname === "/health") {
-      return send(res, 200, {
-        ok: true,
+      const workerRequired = process.env.START_CRYPTO_WORKER === "true";
+      const healthy = !workerRequired || cryptoWorkerStatus === "running";
+      return send(res, healthy ? 200 : 503, {
+        ok: healthy,
         service: "luckychain-plan-b-api",
         mode: "signed-encrypted-draws",
         cryptoWorker: cryptoWorkerStatus,
-        version: "0.3.0"
+        version: "0.4.0"
       });
     }
     if (req.method === "GET" && url.pathname === "/api/crypto/public-key") {
