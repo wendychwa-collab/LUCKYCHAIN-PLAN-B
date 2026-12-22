@@ -4,7 +4,7 @@ This manual workflow tests the live free Render staging API using **synthetic dr
 
 ## One-time GitHub Actions secrets
 
-In the private repository, open **Settings → Secrets and variables → Actions** and add:
+Open the repository's **Settings → Secrets and variables → Actions** page and add:
 
 - `PLANB_ADMIN_TOKEN`: the current Render service's `PLANB_ADMIN_TOKEN` value.
 - `PLANB_OWNER_PRIVATE_KEY_ARMORED`: the test-only OpenPGP private key that matches the OWNER public-key fingerprint pinned in Render.
