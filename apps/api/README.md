@@ -41,3 +41,14 @@ npm run test:softhsm -w @luckychain/plan-b-api
 SoftHSM2 is software emulation, not a physical HSM. The current API uses file-backed state and queue storage and is designed for a single instance. The Worker has bounded retry backoff and can recover the queue marker if a process stops after writing a release file, but there is not yet a distributed lock, durable transactional queue, production identity/session system, rate limiting, full audit retention, automated process supervisor, or reviewed disaster-recovery process.
 
 Do not expose this test service publicly or use production OWNER keys until the full security and operational review is complete.
+
+
+## BNB Testnet ticket payments (test-only)
+
+- The only accepted network is BNB Smart Chain Testnet, Chain ID `97`.
+- One complete ticket (six distinct main numbers plus one different special number) costs exactly `100000000000000` wei (`0.0001 tBNB`).
+- Configure `PLANB_TESTNET_PAYMENT_ADDRESS` to a dedicated testnet receiving address and `PLANB_TESTNET_RPC_URL` to a BNB Testnet RPC endpoint. Do not configure a mainnet address or RPC endpoint.
+- `GET /api/v1/testnet/payments/config` publishes the testnet chain ID, exact unit price, and receiving address.
+- `POST /api/v1/testnet/payments/verify` independently checks the RPC chain ID, transaction sender, recipient, exact value, successful receipt, and at least one block confirmation. A transaction hash can only be used once.
+- This endpoint is a test implementation backed by the existing JSON state file. It is not a production payment ledger or custody system. On ephemeral hosting, records can be lost on restart/redeploy; do not use it for real funds.
+- Never use BNB Mainnet (Chain ID `56`) or real BNB for testing.
