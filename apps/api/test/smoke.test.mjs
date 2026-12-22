@@ -80,7 +80,7 @@ test("health and PGP/brand settings", async () => {
   assert.equal(healthData.mode, "signed-encrypted-draws");
   const save = await fetch(base + "/api/settings", {
     method: "PUT",
-    headers: { "content-type": "application/json", authorization: "Bearer test-owner-token" },
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
     body: JSON.stringify({ brandName: "PLAN B DEMO", pgpPublicKey: ownerPublicKey, drawTime: "20:30" })
   });
   const settings = await save.json();
@@ -93,7 +93,7 @@ test("API accepts only OWNER-signed encrypted manifests and queues no plaintext 
   const manifest = await makeSignedManifest();
   const create = await fetch(base + "/api/draws", {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer test-owner-token" },
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
     body: JSON.stringify({ manifest })
   });
   assert.equal(create.status, 201);
@@ -116,14 +116,14 @@ test("API accepts only OWNER-signed encrypted manifests and queues no plaintext 
 
   const duplicate = await fetch(base + "/api/draws", {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer test-owner-token" },
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
     body: JSON.stringify({ manifest })
   });
   assert.equal(duplicate.status, 409);
 
   const unauthorizedComplete = await fetch(base + "/api/draws/20261221/complete", { method: "POST" });
   assert.equal(unauthorizedComplete.status, 401);
-  const complete = await fetch(base + "/api/draws/20261221/complete", { method: "POST", headers: { authorization: "Bearer test-owner-token" } });
+  const complete = await fetch(base + "/api/draws/20261221/complete", { method: "POST", headers: { authorization: "Bearer planb-test-owner-token-0123456789-abcd" } });
   assert.equal(complete.status, 409);
 });
 
@@ -131,7 +131,7 @@ test("API rejects plaintext draw submissions and invalid OWNER signatures", asyn
   const scheduledAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const plaintext = await fetch(base + "/api/draws", {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer test-owner-token" },
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
     body: JSON.stringify({ round: "20261222", mainNumbers: [1, 2, 3, 4, 5, 6], specialNumber: 7, scheduledAt })
   });
   assert.equal(plaintext.status, 400);
@@ -140,7 +140,7 @@ test("API rejects plaintext draw submissions and invalid OWNER signatures", asyn
   manifest.round = "20269999";
   const invalid = await fetch(base + "/api/draws", {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer test-owner-token" },
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
     body: JSON.stringify({ manifest })
   });
   assert.equal(invalid.status, 401);
