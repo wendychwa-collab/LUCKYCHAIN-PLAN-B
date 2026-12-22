@@ -22,6 +22,8 @@ services:
         value: /var/data
       - key: START_CRYPTO_WORKER
         value: "true"
+      - key: KEY_BACKEND
+        value: softhsm
       - key: PLANB_ADMIN_TOKEN
         generateValue: true
       - key: SOFTHSM_PIN
