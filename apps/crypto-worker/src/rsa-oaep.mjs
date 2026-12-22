@@ -11,7 +11,11 @@ function mgf1(seed, length) {
     blocks.push(block);
     produced += block.length;
   }
-  return Buffer.concat(blocks).subarray(0, length);
+  const combined = Buffer.concat(blocks);
+  for (const block of blocks) block.fill(0);
+  const result = Buffer.from(combined.subarray(0, length));
+  combined.fill(0);
+  return result;
 }
 
 /**
