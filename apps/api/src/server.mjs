@@ -91,8 +91,10 @@ function auditWrite(req, res, requestId) {
       tokenFingerprint,
       remoteAddressHash
     };
-    appendFile(auditFile, JSON.stringify(entry) + "\n", { encoding: "utf8", mode: 0o600 })
-      .catch((error) => console.error("PLAN B audit append failed:", error?.code || "unknown"));
+    void (async () => {
+      await mkdir(dirname(auditFile), { recursive: true, mode: 0o700 });
+      await appendFile(auditFile, JSON.stringify(entry) + "\n", { encoding: "utf8", mode: 0o600 });
+    })().catch((error) => console.error("PLAN B audit append failed:", error?.code || "unknown"));
   });
 }
 
