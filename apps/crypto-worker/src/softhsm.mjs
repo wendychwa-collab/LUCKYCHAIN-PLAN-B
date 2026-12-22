@@ -58,7 +58,8 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }
       }
       try {
         const encodedMessage = pkcs11.C_Decrypt(session, Buffer.from(wrappedKey, "base64"), Buffer.alloc(4096));
-        return decodeRsaOaepSha256(encodedMessage);
+        try { return decodeRsaOaepSha256(encodedMessage); }
+        finally { encodedMessage.fill(0); }
       } catch (error) {
         throw new Error("PKCS#11 raw RSA decrypt or OAEP-SHA256 decoding failed: " + error.message, { cause: error });
       }
