@@ -1,36 +1,140 @@
 import { createServer } from "node:http";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { spawn } from "node:child_process";
+import { mkdir, readFile, writeFile, link, unlink } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
 
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const port = Number(process.env.PORT || 4000);
-const dataFile = resolve(process.env.PLANB_DATA_FILE || "./data/plan-b.json");
+const dataFile = resolve(repoRoot, process.env.PLANB_DATA_FILE || "./data/plan-b.json");
+const queueDir = resolve(repoRoot, process.env.QUEUE_DIR || "./data/queue");
+const releasedDir = resolve(repoRoot, process.env.RELEASED_DIR || "./data/released");
+const publicKeyFile = process.env.OWNER_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.OWNER_PUBLIC_KEY_FILE) : "";
+const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE) : "";
 const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [] };
+let cryptoWorker;
 
 async function load() {
-  try { return { ...structuredClone(defaultState), ...JSON.parse(await readFile(dataFile, "utf8")) }; }
-  catch { return structuredClone(defaultState); }
+  try {
+    const parsed = JSON.parse(await readFile(dataFile, "utf8"));
+    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [] };
+  } catch (error) {
+    if (error?.code === "ENOENT") return structuredClone(defaultState);
+    throw error;
+  }
 }
 async function save(state) {
   await mkdir(dirname(dataFile), { recursive: true });
-  await writeFile(dataFile, JSON.stringify(state, null, 2), "utf8");
+  const temp = dataFile + ".tmp-" + process.pid;
+  await writeFile(temp, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600 });
+  await writeFile(dataFile, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600 });
+  await unlink(temp).catch(() => {});
 }
 function send(res, status, data) {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": process.env.CORS_ORIGIN || "*", "access-control-allow-headers": "content-type, authorization", "access-control-allow-methods": "GET,POST,PUT,OPTIONS" });
-  res.end(JSON.stringify(data));
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "access-control-allow-origin": process.env.CORS_ORIGIN || "http://localhost:3000",
+    "access-control-allow-headers": "content-type, authorization",
+    "access-control-allow-methods": "GET,POST,PUT,OPTIONS",
+    "vary": "Origin",
+    "cache-control": "no-store"
+  });
+  res.end(status === 204 ? undefined : JSON.stringify(data));
 }
-async function body(req) { let raw = ""; for await (const chunk of req) raw += chunk; return raw ? JSON.parse(raw) : {}; }
-function validNumbers(mainNumbers, specialNumber) {
-  const main = Array.isArray(mainNumbers) ? mainNumbers.map(Number) : [];
-  const special = Number(specialNumber);
-  return main.length === 6 && main.every(n => Number.isInteger(n) && n >= 1 && n <= 49) &&
-    Number.isInteger(special) && special >= 1 && special <= 49 && new Set([...main, special]).size === 7 ? { main, special } : null;
+async function body(req) {
+  let raw = "";
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > 1024 * 1024) throw Object.assign(new Error("Request body exceeds 1 MB"), { statusCode: 413 });
+  }
+  try { return raw ? JSON.parse(raw) : {}; }
+  catch { throw Object.assign(new Error("Request body must be valid JSON"), { statusCode: 400 }); }
+}
+async function ownerPublicKey() {
+  if (process.env.OWNER_PUBLIC_KEY_ARMORED) return process.env.OWNER_PUBLIC_KEY_ARMORED;
+  if (!publicKeyFile) throw new Error("OWNER_PUBLIC_KEY_FILE or OWNER_PUBLIC_KEY_ARMORED is required");
+  return readFile(publicKeyFile, "utf8");
+}
+async function verifyReleasedRecord(released) {
+  const armored = await ownerPublicKey();
+  const fingerprint = process.env.OWNER_PUBLIC_KEY_FINGERPRINT;
+  await verifyOwnerSignature(released?.signedManifest, armored, fingerprint);
+  const signed = released.signedManifest;
+  const metadata = validateEncryptedManifest(signed);
+  if (String(released.round) !== metadata.round || String(signed.round) !== metadata.round) throw new Error("Released round does not match signed manifest");
+  if (Date.now() < Date.parse(metadata.releaseAt)) throw new Error("Release timestamp has not been reached");
+  const calculated = calculateCommitment({
+    round: String(released.round),
+    mainNumbers: released.mainNumbers,
+    specialNumber: released.specialNumber,
+    nonce: released.nonce
+  });
+  if (calculated !== metadata.commitment || released.commitment !== metadata.commitment) throw new Error("Released draw commitment verification failed");
+  if (!Array.isArray(released.mainNumbers) || released.mainNumbers.length !== 6 ||
+      [...released.mainNumbers, released.specialNumber].some((n) => !Number.isInteger(n) || n < 1 || n > 49) ||
+      new Set([...released.mainNumbers, released.specialNumber]).size !== 7) {
+    throw new Error("Released draw numbers are invalid");
+  }
+  return true;
+}
+async function readReleased(round) {
+  try {
+    const released = JSON.parse(await readFile(join(releasedDir, round + ".json"), "utf8"));
+    await verifyReleasedRecord(released);
+    return released;
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+}
+async function enqueueManifest(manifest) {
+  const armored = await ownerPublicKey();
+  await verifyOwnerSignature(manifest, armored, process.env.OWNER_PUBLIC_KEY_FINGERPRINT);
+  const metadata = validateEncryptedManifest(manifest);
+  const state = await load();
+  if (state.draws.some((draw) => draw.round === metadata.round)) throw Object.assign(new Error("该期数已经存在"), { statusCode: 409 });
+  await mkdir(queueDir, { recursive: true, mode: 0o700 });
+  const target = join(queueDir, metadata.round + ".json");
+  const temp = target + ".tmp-" + process.pid + "-" + Date.now();
+  await writeFile(temp, JSON.stringify(manifest, null, 2), { flag: "wx", mode: 0o600 });
+  try {
+    await link(temp, target);
+  } catch (error) {
+    if (error?.code === "EEXIST") throw Object.assign(new Error("该期数已经进入开奖队列"), { statusCode: 409 });
+    throw error;
+  } finally {
+    await unlink(temp).catch(() => {});
+  }
+  const draw = {
+    round: metadata.round,
+    commitment: metadata.commitment,
+    scheduledAt: metadata.releaseAt,
+    status: "scheduled",
+    createdAt: new Date().toISOString()
+  };
+  state.draws.unshift(draw);
+  await save(state);
+  return draw;
 }
 
 const server = createServer(async (req, res) => {
   try {
     if (req.method === "OPTIONS") return send(res, 204, {});
     const url = new URL(req.url || "/", "http://localhost");
-    if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, service: "luckychain-plan-b-api", mode: "manual-scheduled-draw", version: "0.2.0" });
+    if (req.method === "GET" && url.pathname === "/health") {
+      return send(res, 200, {
+        ok: true,
+        service: "luckychain-plan-b-api",
+        mode: "signed-encrypted-draws",
+        cryptoWorker: process.env.START_CRYPTO_WORKER === "true" ? "managed-child-process" : "external-or-disabled",
+        version: "0.3.0"
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/api/crypto/public-key") {
+      if (!encryptionPublicKeyFile) return send(res, 503, { error: "Draw encryption public key is not configured" });
+      return send(res, 200, { publicKey: await readFile(encryptionPublicKeyFile, "utf8"), algorithm: "RSA-OAEP-256+A256GCM" });
+    }
     const state = await load();
     if (req.method === "GET" && url.pathname === "/api/settings") return send(res, 200, state.settings);
     if (req.method === "PUT" && url.pathname === "/api/settings") {
@@ -42,34 +146,67 @@ const server = createServer(async (req, res) => {
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(drawTime)) return send(res, 400, { error: "开奖时间格式必须为 HH:mm" });
       if (pgpPublicKey.length > 30000) return send(res, 400, { error: "PGP 公钥内容过长" });
       state.settings = { ...state.settings, brandName, pgpPublicKey, drawTime, timezone: "Asia/Shanghai" };
-      await save(state); return send(res, 200, state.settings);
+      await save(state);
+      return send(res, 200, state.settings);
     }
-    if (req.method === "GET" && url.pathname === "/api/draws") return send(res, 200, state.draws);
+    if (req.method === "GET" && url.pathname === "/api/draws") {
+      const draws = [];
+      for (const item of state.draws) {
+        const released = await readReleased(item.round);
+        draws.push(released ? { ...item, status: "completed", mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt } : item);
+      }
+      return send(res, 200, draws);
+    }
     if (req.method === "GET" && url.pathname === "/api/draws/next") {
-      const next = state.draws.filter(d => d.status === "scheduled").sort((a,b) => Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt))[0] || null;
+      const next = state.draws.filter((d) => d.status === "scheduled").sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0] || null;
       return send(res, 200, next);
     }
     if (req.method === "POST" && url.pathname === "/api/draws") {
       const input = await body(req);
-      const round = String(input.round || "").trim();
-      const numbers = validNumbers(input.mainNumbers, input.specialNumber);
-      const scheduledAt = new Date(input.scheduledAt);
-      if (!/^\d{1,32}$/.test(round) || BigInt(round) <= 0n) return send(res, 400, { error: "期数格式无效" });
-      if (!numbers) return send(res, 400, { error: "六个平码与一个特码必须是 1–49 的七个不同号码" });
-      if (!input.scheduledAt || Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) return send(res, 400, { error: "开奖时间必须是未来时间" });
-      if (state.draws.some(d => d.round === round)) return send(res, 409, { error: "该期数已经存在" });
-      const brandName = state.settings.brandName || "LUCKYCHAIN";
-      const description = `${brandName}｜第 ${round} 期｜平码：${numbers.main.map(n => String(n).padStart(2,"0")).join("、")}｜特码：${String(numbers.special).padStart(2,"0")}`;
-      const draw = { brandName, round, mainNumbers: numbers.main, specialNumber: numbers.special, description, scheduledAt: scheduledAt.toISOString(), timezone: "Asia/Shanghai", status: "scheduled", createdAt: new Date().toISOString() };
-      state.draws.unshift(draw); await save(state); return send(res, 201, draw);
+      if (!input.manifest) return send(res, 400, { error: "必须提交 OWNER 签名的加密 manifest；API 不再接收明文开奖号码" });
+      const draw = await enqueueManifest(input.manifest);
+      return send(res, 201, draw);
     }
     if (req.method === "POST" && url.pathname.startsWith("/api/draws/") && url.pathname.endsWith("/complete")) {
       const round = decodeURIComponent(url.pathname.split("/")[3] || "");
-      const draw = state.draws.find(d => d.round === round);
+      const draw = state.draws.find((item) => item.round === round);
       if (!draw) return send(res, 404, { error: "找不到该期数" });
-      draw.status = "completed"; draw.completedAt = new Date().toISOString(); await save(state); return send(res, 200, draw);
+      const released = await readReleased(round);
+      if (!released) return send(res, 409, { error: "Worker 尚未释放经过签名及 commitment 验证的开奖结果" });
+      draw.status = "completed";
+      draw.completedAt = released.releasedAt;
+      await save(state);
+      return send(res, 200, { ...draw, mainNumbers: released.mainNumbers, specialNumber: released.specialNumber });
     }
     return send(res, 404, { error: "Not found" });
-  } catch (error) { return send(res, 500, { error: error?.message || "Internal server error" }); }
+  } catch (error) {
+    return send(res, error?.statusCode || 500, { error: error?.message || "Internal server error" });
+  }
 });
-server.listen(port, "0.0.0.0", () => console.log(`PLAN B API listening on :${port}`));
+
+server.listen(port, "0.0.0.0", () => {
+  console.log(`PLAN B API listening on :${port}`);
+  if (process.env.START_CRYPTO_WORKER === "true") {
+    const workerPath = resolve(repoRoot, "apps/crypto-worker/src/worker.mjs");
+    cryptoWorker = spawn(process.execPath, [workerPath], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        QUEUE_DIR: queueDir,
+        RELEASED_DIR: releasedDir,
+        OWNER_PUBLIC_KEY_FILE: publicKeyFile || process.env.OWNER_PUBLIC_KEY_FILE || resolve(repoRoot, "keys/owner-public.asc")
+      },
+      stdio: "inherit"
+    });
+    cryptoWorker.on("error", (error) => console.error("Crypto worker failed to start:", error));
+    cryptoWorker.on("exit", (code, signal) => console.error("Crypto worker exited:", { code, signal }));
+  }
+});
+
+function shutdown() {
+  cryptoWorker?.kill("SIGTERM");
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 10000).unref();
+}
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
