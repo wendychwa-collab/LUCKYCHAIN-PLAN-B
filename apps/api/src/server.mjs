@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { mkdir, readFile, writeFile, link, unlink } from "node:fs/promises";
+import { mkdir, readFile, writeFile, link, unlink, rename } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
@@ -28,8 +28,7 @@ async function save(state) {
   await mkdir(dirname(dataFile), { recursive: true });
   const temp = dataFile + ".tmp-" + process.pid;
   await writeFile(temp, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600 });
-  await writeFile(dataFile, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600 });
-  await unlink(temp).catch(() => {});
+  await rename(temp, dataFile);
 }
 function send(res, status, data) {
   res.writeHead(status, {
