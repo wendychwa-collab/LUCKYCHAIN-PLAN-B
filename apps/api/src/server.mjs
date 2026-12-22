@@ -15,6 +15,7 @@ const releasedDir = resolve(repoRoot, process.env.RELEASED_DIR || "./data/releas
 const auditFile = resolve(repoRoot, process.env.AUDIT_LOG_FILE || "./data/audit.ndjson");
 const rateBuckets = new Map();
 const RATE_WINDOW_MS = Math.max(10_000, Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000));
+const allowedCorsOrigins = new Set((process.env.CORS_ORIGIN || "http://localhost:3000").split(",").map((origin) => origin.trim()).filter(Boolean));
 const READ_RATE_MAX = Math.max(30, Number(process.env.READ_RATE_MAX || 300));
 const WRITE_RATE_MAX = Math.max(3, Number(process.env.WRITE_RATE_MAX || 10));
 const publicKeyFile = process.env.OWNER_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.OWNER_PUBLIC_KEY_FILE) : "";
@@ -99,14 +100,16 @@ function auditWrite(req, res, requestId) {
 }
 
 function send(res, status, data) {
-  res.writeHead(status, {
+  const headers = {
     "content-type": "application/json; charset=utf-8",
-    "access-control-allow-origin": process.env.CORS_ORIGIN || "http://localhost:3000",
     "access-control-allow-headers": "content-type, authorization",
     "access-control-allow-methods": "GET,POST,PUT,OPTIONS",
     "vary": "Origin",
     "cache-control": "no-store"
-  });
+  };
+  const origin = String(res.planbOrigin || "");
+  if (origin && allowedCorsOrigins.has(origin)) headers["access-control-allow-origin"] = origin;
+  res.writeHead(status, headers);
   res.end(status === 204 ? undefined : JSON.stringify(data));
 }
 async function body(req) {
@@ -231,6 +234,7 @@ async function enqueueManifest(manifest) {
 
 const server = createServer(async (req, res) => {
   const requestId = randomUUID();
+  res.planbOrigin = String(req.headers.origin || "");
   res.setHeader("x-request-id", requestId);
   auditWrite(req, res, requestId);
   try {
