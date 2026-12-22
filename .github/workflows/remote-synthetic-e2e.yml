@@ -1,0 +1,129 @@
+name: PLAN B Remote Synthetic E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      round:
+        description: "Optional numeric round ID (leave blank to generate one)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plan-b-remote-synthetic-e2e
+  cancel-in-progress: false
+
+jobs:
+  remote-synthetic-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PLANB_API_URL: https://luckychain-plan-b-api-staging-mxll.onrender.com
+      PLANB_ADMIN_TOKEN: ${{ secrets.PLANB_ADMIN_TOKEN }}
+      OWNER_PRIVATE_KEY_ARMORED: ${{ secrets.PLANB_OWNER_PRIVATE_KEY_ARMORED }}
+      OWNER_PRIVATE_KEY_PASSPHRASE: ${{ secrets.PLANB_OWNER_PRIVATE_KEY_PASSPHRASE }}
+      ROUND_INPUT: ${{ inputs.round }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install API and Worker dependencies
+        run: npm install --workspace=apps/api --workspace=apps/crypto-worker
+
+      - name: Prepare signed synthetic draw
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          test -n "$PLANB_ADMIN_TOKEN" || { echo "Missing PLANB_ADMIN_TOKEN Actions secret"; exit 1; }
+          test -n "$OWNER_PRIVATE_KEY_ARMORED" || { echo "Missing PLANB_OWNER_PRIVATE_KEY_ARMORED Actions secret"; exit 1; }
+
+          WORK_DIR="$RUNNER_TEMP/planb-remote-e2e"
+          mkdir -p "$WORK_DIR"
+          printf '%s' "$OWNER_PRIVATE_KEY_ARMORED" > "$WORK_DIR/owner-private.asc"
+
+          if [[ -n "$ROUND_INPUT" ]]; then
+            ROUND="$ROUND_INPUT"
+          else
+            ROUND="$(date -u +%Y%m%d%H%M%S)${GITHUB_RUN_ID}"
+          fi
+          node -e 'const r=process.argv[1]; if(!/^\d{1,32}$/.test(r) || BigInt(r)<=0n) process.exit(1)' "$ROUND"
+
+          curl --fail --silent --show-error "$PLANB_API_URL/api/crypto/public-key" -o "$WORK_DIR/crypto-public-key.json"
+          jq -er '.publicKey' "$WORK_DIR/crypto-public-key.json" > "$WORK_DIR/draw-encryption-public.pem"
+
+          node -e 'const fs=require("node:fs"); fs.writeFileSync(process.argv[1], JSON.stringify({round:process.argv[2],mainNumbers:[3,8,16,22,31,45],specialNumber:19}), {mode:0o600})' "$WORK_DIR/draw.json" "$ROUND"
+          RELEASE_AT="$(node -e 'console.log(new Date(Date.now()+90000).toISOString())')"
+
+          OWNER_PRIVATE_KEY_PASSPHRASE="$OWNER_PRIVATE_KEY_PASSPHRASE" node apps/crypto-worker/scripts/prepare-draw.mjs \
+            "$WORK_DIR/draw.json" \
+            "$WORK_DIR/draw-encryption-public.pem" \
+            "$WORK_DIR/owner-private.asc" \
+            "$RELEASE_AT" \
+            "$WORK_DIR/manifest.json"
+          jq -c '{manifest: .}' "$WORK_DIR/manifest.json" > "$WORK_DIR/request.json"
+
+          echo "PLANB_E2E_WORK_DIR=$WORK_DIR" >> "$GITHUB_ENV"
+          echo "PLANB_E2E_ROUND=$ROUND" >> "$GITHUB_ENV"
+
+      - name: Submit signed manifest to live Render API
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          STATUS="$(curl --silent --show-error --output "$PLANB_E2E_WORK_DIR/submit.json" --write-out '%{http_code}' \
+            --request POST \
+            --header "content-type: application/json" \
+            --header "authorization: Bearer $PLANB_ADMIN_TOKEN" \
+            --data-binary @"$PLANB_E2E_WORK_DIR/request.json" \
+            "$PLANB_API_URL/api/draws")"
+          if [[ "$STATUS" != "201" ]]; then
+            echo "Remote API rejected the synthetic manifest (HTTP $STATUS)."
+            jq -c . "$PLANB_E2E_WORK_DIR/submit.json" || true
+            exit 1
+          fi
+          jq -e --arg round "$PLANB_E2E_ROUND" '.round == $round and .status == "scheduled"' "$PLANB_E2E_WORK_DIR/submit.json" >/dev/null
+
+      - name: Wait for Worker release and API verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          VERIFIED=0
+          for attempt in $(seq 1 150); do
+            curl --fail --silent --show-error "$PLANB_API_URL/api/draws" -o "$PLANB_E2E_WORK_DIR/draws.json"
+            if jq -e --arg round "$PLANB_E2E_ROUND" '
+              any(.[]; .round == $round
+                and .status == "completed"
+                and .mainNumbers == [3,8,16,22,31,45]
+                and .specialNumber == 19)
+            ' "$PLANB_E2E_WORK_DIR/draws.json" >/dev/null; then
+              VERIFIED=1
+              break
+            fi
+            sleep 2
+          done
+          test "$VERIFIED" = "1" || { echo "Worker did not publish a verified synthetic draw before timeout"; exit 1; }
+
+      - name: Confirm completed draw record
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          STATUS="$(curl --silent --show-error --output "$PLANB_E2E_WORK_DIR/complete.json" --write-out '%{http_code}' \
+            --request POST \
+            --header "authorization: Bearer $PLANB_ADMIN_TOKEN" \
+            "$PLANB_API_URL/api/draws/$PLANB_E2E_ROUND/complete")"
+          test "$STATUS" = "200" || { echo "Completion endpoint returned HTTP $STATUS"; exit 1; }
+          jq -e --arg round "$PLANB_E2E_ROUND" '.round == $round and .status == "completed"' "$PLANB_E2E_WORK_DIR/complete.json" >/dev/null
+          echo "Remote synthetic transaction completed: signed manifest accepted, SoftHSM decryption and Worker release verified, commitment checked, API completion confirmed."
+
+      - name: Remove temporary key material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/planb-remote-e2e"
