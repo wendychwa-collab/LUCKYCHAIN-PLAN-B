@@ -4,16 +4,19 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feature/softhsm2-independent-crypto-worker
       - main
     paths:
       - "apps/crypto-worker/**"
+      - "apps/api/**"
+      - "package.json"
       - ".github/workflows/crypto-worker-ci.yml"
   pull_request:
     branches:
       - main
     paths:
       - "apps/crypto-worker/**"
+      - "apps/api/**"
+      - "package.json"
       - ".github/workflows/crypto-worker-ci.yml"
 
 permissions:
@@ -35,22 +38,23 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install SoftHSM2 and OpenSC
         run: |
           sudo apt-get update
-          sudo apt-get install -y softhsm2 opensc libsofthsm2-dev
+          sudo apt-get install -y softhsm2 opensc libsofthsm2-dev build-essential python3
           command -v softhsm2-util
           command -v pkcs11-tool
 
-      - name: Install worker dependencies
-        working-directory: apps/crypto-worker
-        run: npm install --workspaces=false
+      - name: Install repository dependencies
+        run: npm install
 
-      - name: Run unit tests
-        working-directory: apps/crypto-worker
-        run: npm test
+      - name: Run API tests
+        run: npm test -w @luckychain/plan-b-api
+
+      - name: Run Worker unit tests
+        run: npm test -w @luckychain/plan-b-crypto-worker
 
       - name: Run real SoftHSM integration test
         working-directory: apps/crypto-worker
