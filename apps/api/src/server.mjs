@@ -168,6 +168,7 @@ const server = createServer(async (req, res) => {
       return send(res, 200, state.settings);
     }
     if (req.method === "GET" && url.pathname === "/api/draws") {
+      await syncCompletedDraws(state);
       const draws = [];
       for (const item of state.draws) {
         const released = await readReleased(item.round);
@@ -176,6 +177,7 @@ const server = createServer(async (req, res) => {
       return send(res, 200, draws);
     }
     if (req.method === "GET" && url.pathname === "/api/draws/next") {
+      await syncCompletedDraws(state);
       const next = state.draws.filter((d) => d.status === "scheduled").sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0] || null;
       return send(res, 200, next);
     }
