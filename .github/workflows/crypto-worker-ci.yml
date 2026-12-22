@@ -1,0 +1,68 @@
+name: PLAN B Crypto Worker CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/softhsm2-independent-crypto-worker
+      - main
+    paths:
+      - "apps/crypto-worker/**"
+      - ".github/workflows/crypto-worker-ci.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "apps/crypto-worker/**"
+      - ".github/workflows/crypto-worker-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  worker-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Runner diagnostics
+        run: |
+          echo "GitHub-hosted runner started"
+          node --version
+          npm --version
+          date -u
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install SoftHSM2 and OpenSC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y softhsm2 opensc libsofthsm2-dev
+          command -v softhsm2-util
+          command -v pkcs11-tool
+
+      - name: Install worker dependencies
+        working-directory: apps/crypto-worker
+        run: npm install --workspaces=false
+
+      - name: Run unit tests
+        working-directory: apps/crypto-worker
+        run: npm test
+
+      - name: Run real SoftHSM integration test
+        working-directory: apps/crypto-worker
+        run: npm run test:softhsm
+
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-b-crypto-worker-diagnostics
+          path: |
+            apps/crypto-worker/softhsm2.conf
+            apps/crypto-worker/*.log
+          if-no-files-found: ignore
+          retention-days: 3
