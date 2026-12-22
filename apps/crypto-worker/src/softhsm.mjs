@@ -49,7 +49,9 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }
           type: pkcs11js.CK_PARAMS_RSA_OAEP,
           hashAlg: pkcs11js.CKM_SHA256,
           mgf: pkcs11js.CKG_MGF1_SHA256,
-          source: pkcs11js.CKZ_DATA_SPECIFIED,
+          // CKZ_DATA_SPECIFIED is defined by PKCS#11 as 0x00000001.
+          // pkcs11js does not export this constant, so use the specification value.
+          source: 0x00000001,
           sourceData: null
         }
       };
