@@ -1,4 +1,5 @@
-import { access, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { createSoftHsmDecryptor } from "./softhsm.mjs";
 import { decryptEnvelope } from "./crypto.mjs";
@@ -14,22 +15,66 @@ const worker = createSoftHsmDecryptor({
   keyLabel: process.env.PKCS11_KEY_LABEL || "planb-draw-decrypt",
   tokenLabel: process.env.PKCS11_TOKEN_LABEL || "planb-test"
 });
+const retryState = new Map();
+
+async function getOwnerPublicKey() {
+  return process.env.OWNER_PUBLIC_KEY_ARMORED || readFile(ownerPublicKeyFile, "utf8");
+}
+
+async function recoverExistingRelease(file, manifest, round, ownerPublicKey) {
+  const outputPath = join(releasedDir, round + ".json");
+  let released;
+  try {
+    released = JSON.parse(await readFile(outputPath, "utf8"));
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
+
+  await verifyOwnerSignature(released?.signedManifest, ownerPublicKey, process.env.OWNER_PUBLIC_KEY_FINGERPRINT);
+  const releasedPayload = validateDrawPayload(released, round);
+  const calculated = calculateCommitment(releasedPayload);
+  const sameSignedManifest =
+    released.signedManifest?.signature?.armored === manifest.signature?.armored &&
+    String(released.signedManifest?.round) === round &&
+    released.signedManifest?.commitment?.value === manifest.commitment?.value &&
+    released.signedManifest?.releaseAt === manifest.releaseAt;
+
+  if (!sameSignedManifest ||
+      String(released.round) !== round ||
+      released.scheduledAt !== manifest.releaseAt ||
+      released.commitment !== calculated ||
+      calculated !== manifest.commitment?.value) {
+    throw new Error("Existing release does not match the signed queue manifest; refusing recovery");
+  }
+
+  await rename(join(queueDir, file), join(queueDir, file + ".released"));
+  console.log("Recovered queue marker for already released draw " + round);
+  return true;
+}
 
 async function processManifest(file) {
-  const source = await readFile(join(queueDir, file), "utf8");
+  const queuePath = join(queueDir, file);
+  const source = await readFile(queuePath, "utf8");
   const manifest = JSON.parse(source);
-  const ownerPublicKey = process.env.OWNER_PUBLIC_KEY_ARMORED || await readFile(ownerPublicKeyFile, "utf8");
+  const ownerPublicKey = await getOwnerPublicKey();
   await verifyOwnerSignature(manifest, ownerPublicKey, process.env.OWNER_PUBLIC_KEY_FINGERPRINT);
+
   const round = String(manifest.round || "");
-  if (!/^\d{1,32}$/.test(round) || BigInt(round) <= 0n) throw new Error("Signed round identifier is invalid");
+  if (!/^\\d{1,32}$/.test(round) || BigInt(round) <= 0n) throw new Error("Signed round identifier is invalid");
   const releaseAt = Date.parse(manifest.releaseAt);
   if (!Number.isFinite(releaseAt)) throw new Error("Signed releaseAt timestamp is invalid");
+
+  if (await recoverExistingRelease(file, manifest, round, ownerPublicKey)) return;
   if (Date.now() < releaseAt) return;
   if (manifest.envelope?.algorithm !== "RSA-OAEP-256+A256GCM") throw new Error("Unsupported encrypted envelope");
+
   const payload = decryptEnvelope(manifest.envelope, (wrapped) => worker.decrypt(wrapped));
-  const validated = validateDrawPayload(payload, String(manifest.round));
+  const validated = validateDrawPayload(payload, round);
   const commitment = calculateCommitment(validated);
-  if (manifest.commitment?.algorithm !== "SHA-256" || commitment !== manifest.commitment?.value) throw new Error("Draw commitment does not match decrypted payload");
+  if (manifest.commitment?.algorithm !== "SHA-256" || commitment !== manifest.commitment?.value) {
+    throw new Error("Draw commitment does not match decrypted payload");
+  }
 
   const released = {
     schema: "planb.released-draw.v1",
@@ -43,14 +88,17 @@ async function processManifest(file) {
     releasedAt: new Date().toISOString(),
     signedManifest: manifest
   };
+
   await mkdir(releasedDir, { recursive: true, mode: 0o700 });
   const outputPath = join(releasedDir, validated.round + ".json");
-  try { await access(outputPath); throw new Error("This round has already been released; duplicate manifest refused"); }
-  catch (error) { if (error?.code !== "ENOENT") throw error; }
-  const tempPath = outputPath + ".tmp";
-  await writeFile(tempPath, JSON.stringify(released, null, 2), { flag: "wx", mode: 0o600 });
-  await rename(tempPath, outputPath);
-  await rename(join(queueDir, file), join(queueDir, file + ".released"));
+  const tempPath = outputPath + ".tmp-" + randomUUID();
+  try {
+    await writeFile(tempPath, JSON.stringify(released, null, 2), { flag: "wx", mode: 0o600 });
+    await rename(tempPath, outputPath);
+  } finally {
+    await unlink(tempPath).catch(() => {});
+  }
+  await rename(queuePath, queuePath + ".released");
   console.log("Released scheduled draw " + validated.round);
 }
 
@@ -62,14 +110,21 @@ async function tick() {
     await mkdir(queueDir, { recursive: true, mode: 0o700 });
     await mkdir(releasedDir, { recursive: true, mode: 0o700 });
     for (const file of (await readdir(queueDir)).filter((name) => name.endsWith(".json")).sort()) {
-      try { await processManifest(file); }
-      catch (error) {
-        // Keep the encrypted manifest for retry on transient HSM or filesystem failures.
-        // Invalid signatures and malformed payloads remain encrypted and are never published.
-        console.error("Pending/rejected " + file + ": " + error.message);
+      const retry = retryState.get(file);
+      if (retry && retry.nextAt > Date.now()) continue;
+      try {
+        await processManifest(file);
+        retryState.delete(file);
+      } catch (error) {
+        const attempt = (retry?.attempt || 0) + 1;
+        const delayMs = Math.min(60_000, pollMs * (2 ** Math.min(attempt, 8)));
+        retryState.set(file, { attempt, nextAt: Date.now() + delayMs });
+        console.error("Pending/rejected " + file + "; retry " + attempt + " in " + delayMs + "ms: " + error.message);
       }
     }
-  } finally { ticking = false; }
+  } finally {
+    ticking = false;
+  }
 }
 
 worker.ready();
