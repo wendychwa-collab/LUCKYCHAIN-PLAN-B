@@ -108,9 +108,12 @@ async function verifyReleasedRecord(released) {
 async function syncCompletedDraws(state) {
   let changed = false;
   for (const draw of state.draws) {
-    if (draw.status === "completed") continue;
     const released = await readReleased(draw.round);
-    if (released) {
+    if (!released) {
+      if (draw.status === "completed") throw new Error("Completed draw release record is missing");
+      continue;
+    }
+    if (draw.status !== "completed") {
       draw.status = "completed";
       draw.completedAt = released.releasedAt;
       changed = true;
