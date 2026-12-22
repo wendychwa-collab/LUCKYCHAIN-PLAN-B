@@ -30,7 +30,8 @@ before(async () => {
       QUEUE_DIR: queueDir,
       RELEASED_DIR: releasedDir,
       OWNER_PUBLIC_KEY_ARMORED: ownerPublicKey,
-      OWNER_PUBLIC_KEY_FINGERPRINT: ownerFingerprint
+      OWNER_PUBLIC_KEY_FINGERPRINT: ownerFingerprint,
+      PLANB_ADMIN_TOKEN: "test-owner-token"
     },
     stdio: "ignore"
   });
@@ -68,12 +69,18 @@ async function makeSignedManifest(round = "20261221") {
 }
 
 test("health and PGP/brand settings", async () => {
+  const unauthorized = await fetch(base + "/api/settings", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ brandName: "UNAUTHORIZED" })
+  });
+  assert.equal(unauthorized.status, 401);
   const health = await fetch(base + "/health");
   const healthData = await health.json();
   assert.equal(healthData.mode, "signed-encrypted-draws");
   const save = await fetch(base + "/api/settings", {
     method: "PUT",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: "Bearer test-owner-token" },
     body: JSON.stringify({ brandName: "PLAN B DEMO", pgpPublicKey: ownerPublicKey, drawTime: "20:30" })
   });
   const settings = await save.json();
