@@ -1,4 +1,5 @@
 import pkcs11js from "pkcs11js";
+import { decodeRsaOaepSha256 } from "./rsa-oaep.mjs";
 
 export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }) {
   if (!modulePath || !pin || !keyLabel || !tokenLabel) throw new Error("PKCS#11 module, token PIN, token label and key label are required");
@@ -47,27 +48,19 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }
     },
     decrypt(wrappedKey) {
       if (!session || !privateKey) open();
-      const mechanism = {
-        mechanism: pkcs11js.CKM_RSA_PKCS_OAEP,
-        parameter: {
-          type: pkcs11js.CK_PARAMS_RSA_OAEP,
-          hashAlg: pkcs11js.CKM_SHA256,
-          mgf: pkcs11js.CKG_MGF1_SHA256,
-          // CKZ_DATA_SPECIFIED is defined by PKCS#11 as 0x00000001.
-          // pkcs11js does not export this constant, so use the specification value.
-          source: 0x00000001,
-          sourceData: null
-        }
-      };
+      // Keep the RSA private operation inside the token. SoftHSM 2.6.1
+      // rejects CKM_RSA_PKCS_OAEP parameters, so request raw RSA (X.509)
+      // from the token and decode the OAEP-SHA256 block in this process.
       try {
-        pkcs11.C_DecryptInit(session, mechanism, privateKey);
+        pkcs11.C_DecryptInit(session, { mechanism: pkcs11js.CKM_RSA_X_509 }, privateKey);
       } catch (error) {
-        throw new Error("PKCS#11 C_DecryptInit failed (" + (error.method || "unknown method") + ", code " + (error.code ?? "unknown") + "): " + error.message, { cause: error });
+        throw new Error("PKCS#11 raw RSA C_DecryptInit failed (" + (error.method || "unknown method") + ", code " + (error.code ?? "unknown") + "): " + error.message, { cause: error });
       }
       try {
-        return pkcs11.C_Decrypt(session, Buffer.from(wrappedKey, "base64"), Buffer.alloc(4096));
+        const encodedMessage = pkcs11.C_Decrypt(session, Buffer.from(wrappedKey, "base64"), Buffer.alloc(4096));
+        return decodeRsaOaepSha256(encodedMessage);
       } catch (error) {
-        throw new Error("PKCS#11 C_Decrypt failed (" + (error.method || "unknown method") + ", code " + (error.code ?? "unknown") + "): " + error.message, { cause: error });
+        throw new Error("PKCS#11 raw RSA decrypt or OAEP-SHA256 decoding failed: " + error.message, { cause: error });
       }
     },
     close
