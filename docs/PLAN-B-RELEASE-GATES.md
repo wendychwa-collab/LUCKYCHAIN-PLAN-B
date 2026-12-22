@@ -14,7 +14,7 @@ This document is the acceptance checklist for the current API/Worker hardening P
 - [x] Independent Worker release test and API end-to-end test passed on commit `3a81bf551b0a6369dc843d6e2a74e100645e3afc`.
 - [ ] Re-run these checks on the latest PR head after subsequent API release-metadata validation changes.
 
-Evidence: [Crypto Worker CI run 51014398893](https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/actions/runs/51014398893).
+Evidence: [Crypto Worker CI run 51015276897](https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/actions/runs/51015276897).
 
 ## 2. Web ↔ API contract
 
@@ -31,6 +31,7 @@ Evidence: [PLAN B CI run 51014398916](https://github.com/wendychwa-collab/LUCKYC
 - [x] API rejects admin tokens shorter than 32 bytes.
 - [x] Admin writes require a bearer token; missing/invalid token is rejected.
 - [x] API rejects plaintext draw submissions.
+- [x] Saved browser PGP public key must match the server-pinned OWNER fingerprint.
 - [x] OWNER detached signatures are checked against a pinned public-key fingerprint.
 - [x] API request body is limited to 1 MiB by byte count.
 - [x] Browser content key is cleared in a `finally` block on success and failure.
@@ -42,7 +43,9 @@ Evidence: [PLAN B CI run 51014398916](https://github.com/wendychwa-collab/LUCKYC
 - [x] Worker uses bounded exponential retry backoff for transient failures.
 - [x] Worker writes release files through unique temporary files and atomic rename.
 - [x] Worker recovers if the release file was committed but the queue marker was not renamed before a process stop.
-- [x] Crash-recovery scenario passed in the SoftHSM integration test on commit `3a81bf551b0a6369dc843d6e2a74e100645e3afc`.
+- [x] API serializes state mutations to prevent concurrent requests from overwriting each other's draw records.
+- [x] Concurrent distinct-round submission test passed on commit `c77723f8a4ae46d116608e52dfdf59b5db2fc3cc`.
+- [x] Crash-recovery scenario passed in the SoftHSM integration test on commit `c77723f8a4ae46d116608e52dfdf59b5db2fc3cc`.
 - [ ] Add durable transactional queue/state storage, multi-instance locking, dead-letter/quarantine handling, and an automatic process supervisor.
 
 Evidence: [Crypto Worker CI run 51014398893](https://github.com/wendychwa-collab/LUCKYCHAIN-PLAN-B/actions/runs/51014398893).
