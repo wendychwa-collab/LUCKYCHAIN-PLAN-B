@@ -21,18 +21,15 @@ slots.removable = false
 EOF
 export SOFTHSM2_CONF="$CONF_DIR/softhsm2.conf"
 
-if softhsm2-util --show-slots | grep -q "Label: *$TOKEN_LABEL"; then
-  echo "Token label already exists; refusing to overwrite it."
-  exit 1
+if ! softhsm2-util --show-slots | grep -q "Label: *$TOKEN_LABEL"; then
+  softhsm2-util --init-token --free --label "$TOKEN_LABEL" --so-pin "$SOFTHSM_SO_PIN" --pin "$SOFTHSM_PIN"
+  pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFTHSM_PIN" \
+    --keypairgen --key-type rsa:3072 --id "$KEY_ID" --label "$KEY_LABEL" --usage-decrypt --sensitive
 fi
 
-softhsm2-util --init-token --free --label "$TOKEN_LABEL" --so-pin "$SOFTHSM_SO_PIN" --pin "$SOFTHSM_PIN"
-pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFTHSM_PIN" \
-  --keypairgen --key-type rsa:3072 --id "$KEY_ID" --label "$KEY_LABEL" --usage-decrypt --sensitive
-
 OBJECTS="$(pkcs11-tool --module "$MODULE" --token-label "$TOKEN_LABEL" --login --pin "$SOFTHSM_PIN" --list-objects)"
-printf "%s\n" "$OBJECTS"
-if ! printf "%s\n" "$OBJECTS" | grep -qi "never extractable" || ! printf "%s\n" "$OBJECTS" | grep -qi "always sensitive"; then
+printf "%s\\n" "$OBJECTS"
+if ! printf "%s\\n" "$OBJECTS" | grep -qi "never extractable" || ! printf "%s\\n" "$OBJECTS" | grep -qi "always sensitive"; then
   echo "The private key is not confirmed sensitive and non-extractable; refusing to continue."
   exit 1
 fi
