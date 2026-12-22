@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile, link, unlink, rename } from "node:fs/promis
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import * as openpgp from "openpgp";
 import { PROJECT_ID, calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -190,6 +191,20 @@ const server = createServer(async (req, res) => {
       if (!brandName || brandName.length > 48) return send(res, 400, { error: "品牌名称必须为 1–48 个字符" });
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(drawTime)) return send(res, 400, { error: "开奖时间格式必须为 HH:mm" });
       if (pgpPublicKey.length > 30000) return send(res, 400, { error: "PGP 公钥内容过长" });
+      if (pgpPublicKey) {
+        try {
+          const [submittedKey, pinnedKeyArmored] = await Promise.all([
+            openpgp.readKey({ armoredKey: pgpPublicKey }),
+            ownerPublicKey()
+          ]);
+          const pinnedKey = await openpgp.readKey({ armoredKey: pinnedKeyArmored });
+          if (submittedKey.getFingerprint().toUpperCase() !== pinnedKey.getFingerprint().toUpperCase()) {
+            return send(res, 400, { error: "保存的 PGP 公钥必须与服务器固定的 OWNER 公钥指纹一致" });
+          }
+        } catch {
+          return send(res, 400, { error: "PGP 公钥格式无效或无法与服务器固定的 OWNER 公钥匹配" });
+        }
+      }
       state.settings = { ...state.settings, brandName, pgpPublicKey, drawTime, timezone: "Asia/Shanghai" };
       await save(state);
       return send(res, 200, state.settings);
