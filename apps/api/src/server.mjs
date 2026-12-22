@@ -242,11 +242,17 @@ server.listen(port, "0.0.0.0", () => {
         RELEASED_DIR: releasedDir,
         OWNER_PUBLIC_KEY_FILE: publicKeyFile || process.env.OWNER_PUBLIC_KEY_FILE || resolve(repoRoot, "keys/owner-public.asc")
       },
-      stdio: "inherit"
+      stdio: ["ignore", "inherit", "inherit", "ipc"]
     });
-    cryptoWorker.on("spawn", () => { cryptoWorkerStatus = "running"; });
+    cryptoWorker.on("spawn", () => { cryptoWorkerStatus = "starting"; });
+    cryptoWorker.on("message", (message) => {
+      if (message?.type === "ready") cryptoWorkerStatus = "running";
+    });
     cryptoWorker.on("error", (error) => { cryptoWorkerStatus = "error"; console.error("Crypto worker failed to start:", error); });
-    cryptoWorker.on("exit", (code, signal) => { cryptoWorkerStatus = "stopped"; console.error("Crypto worker exited:", { code, signal }); });
+    cryptoWorker.on("exit", (code, signal) => {
+      cryptoWorkerStatus = code === 0 ? "stopped" : "error";
+      console.error("Crypto worker exited:", { code, signal });
+    });
   }
 });
 
