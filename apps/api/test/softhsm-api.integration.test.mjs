@@ -117,10 +117,17 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
 
     const releasedPath = join(releasedDir, "20261229.json");
     const releasedRecord = JSON.parse(await readFile(releasedPath, "utf8"));
+    const originalScheduledAt = releasedRecord.scheduledAt;
     releasedRecord.scheduledAt = new Date(Date.now() + 60_000).toISOString();
     await writeFile(releasedPath, JSON.stringify(releasedRecord, null, 2));
     const tamperedRead = await fetch(base + "/api/draws");
     assert.equal(tamperedRead.status, 500, "API must reject release metadata that differs from the signed manifest");
+
+    releasedRecord.scheduledAt = originalScheduledAt;
+    await writeFile(releasedPath, JSON.stringify(releasedRecord, null, 2));
+    await rm(releasedPath, { force: true });
+    const missingRead = await fetch(base + "/api/draws");
+    assert.equal(missingRead.status, 500, "API must not report a completed draw when its verified release file is missing");
   } finally {
     api?.kill("SIGTERM");
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
