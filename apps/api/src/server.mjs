@@ -77,6 +77,20 @@ async function verifyReleasedRecord(released) {
   }
   return true;
 }
+async function syncCompletedDraws(state) {
+  let changed = false;
+  for (const draw of state.draws) {
+    if (draw.status === "completed") continue;
+    const released = await readReleased(draw.round);
+    if (released) {
+      draw.status = "completed";
+      draw.completedAt = released.releasedAt;
+      changed = true;
+    }
+  }
+  if (changed) await save(state);
+  return changed;
+}
 async function readReleased(round) {
   try {
     const released = JSON.parse(await readFile(join(releasedDir, round + ".json"), "utf8"));
