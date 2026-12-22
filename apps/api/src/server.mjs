@@ -54,7 +54,7 @@ async function body(req) {
 }
 function adminAuthError(req) {
   const expected = process.env.PLANB_ADMIN_TOKEN || "";
-  if (!expected) return { status: 503, error: "PLANB_ADMIN_TOKEN is not configured; administrative writes are disabled" };
+  if (Buffer.byteLength(expected, "utf8") < 32) return { status: 503, error: "PLANB_ADMIN_TOKEN must contain at least 32 bytes; administrative writes are disabled" };
   const header = String(req.headers.authorization || "");
   const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
   const expectedBytes = Buffer.from(expected);
