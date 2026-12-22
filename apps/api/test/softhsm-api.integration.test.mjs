@@ -95,7 +95,7 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
 
     const submit = await fetch(base + "/api/draws", {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer test-owner-token" },
+      headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
       body: JSON.stringify({ manifest })
     });
     assert.equal(submit.status, 201, "API rejected signed manifest: " + await submit.text() + ". Diagnostics: " + apiOutput);
@@ -111,7 +111,7 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     assert.deepEqual(completed.mainNumbers, [3, 8, 16, 22, 31, 45]);
     assert.equal(completed.specialNumber, 19);
 
-    const confirm = await fetch(base + "/api/draws/20261229/complete", { method: "POST", headers: { authorization: "Bearer test-owner-token" } });
+    const confirm = await fetch(base + "/api/draws/20261229/complete", { method: "POST", headers: { authorization: "Bearer planb-test-owner-token-0123456789-abcd" } });
     assert.equal(confirm.status, 200);
     assert.equal((await confirm.json()).status, "completed");
   } finally {
