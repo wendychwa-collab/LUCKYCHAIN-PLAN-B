@@ -16,6 +16,8 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }
       const slots = pkcs11.C_GetSlotList(true);
       const slot = slots.find((candidate) => String(pkcs11.C_GetTokenInfo(candidate).label || "").replace(/\0/g, "").trim() === tokenLabel);
       if (!slot) throw new Error("SoftHSM token not found: " + tokenLabel);
+      const rawRsaInfo = pkcs11.C_GetMechanismInfo(slot, pkcs11js.CKM_RSA_X_509);
+      if ((rawRsaInfo.flags & pkcs11js.CKF_DECRYPT) === 0) throw new Error("PKCS#11 token does not permit raw RSA decryption");
       session = pkcs11.C_OpenSession(slot, pkcs11js.CKF_SERIAL_SESSION);
       pkcs11.C_Login(session, pkcs11js.CKU_USER, pin);
       pkcs11.C_FindObjectsInit(session, [
