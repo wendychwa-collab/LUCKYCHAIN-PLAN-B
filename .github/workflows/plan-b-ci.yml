@@ -50,3 +50,12 @@ jobs:
           $PSVersionTable.PSVersion
           node --version
           Get-Date -AsUTC
+  deployment-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate deployment entrypoint
+        run: bash -n deploy/planb-entrypoint.sh
+      - name: Build API and Worker staging image
+        run: docker build -f Dockerfile.planb -t plan-b-staging-ci .

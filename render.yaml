@@ -1,0 +1,66 @@
+# Zero-cost PLAN B test deployment. Free Render web services have ephemeral
+# filesystems; SoftHSM2 token and test state are disposable across sleep/restart/redeploy.
+# API and Worker run in one container because they share local files.
+services:
+  - type: web
+    name: luckychain-plan-b-api-staging
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile.planb
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PLANB_PERSISTENT_DIR
+        value: /var/data
+      - key: START_CRYPTO_WORKER
+        value: "true"
+      - key: KEY_BACKEND
+        value: softhsm
+      - key: PLANB_ADMIN_TOKEN
+        generateValue: true
+      - key: SOFTHSM_PIN
+        generateValue: true
+      - key: SOFTHSM_SO_PIN
+        generateValue: true
+      - key: OWNER_PUBLIC_KEY_ARMORED
+        value: |
+          -----BEGIN PGP PUBLIC KEY BLOCK-----
+          
+          mQGNBGsqSV4BDADM51uwaGCOt4+E/2NTsO6ebNAX9JcVhD8noXqOFUg08NUpENOV
+          WRfVxNlLdKYSP7eOwXwvOPygR2pckDSZXA+Wk1Ho9YPVNRC4GhtQ+OdxxBYRv1yD
+          M4iFqATHkjaZ0zbZuTbqDVh3gs5jNOGTZg5huv2M687wz0dU3eOQX1hYCe0Rfdq7
+          kBTXebW5ygGolvwxgohZtUXit4GiYpyO8c0DJsn7bLE2hToQDPPjr1E+TW0jxcD6
+          gK1Ix/dsQ8EKOzOXdb74UMpfC7hvAD7zhFPcehZp7tPDq6pOOSQQHwy8Up/oLp11
+          bn2YAq133AIWE41Z8mjDaad1sY/UeuT6L2itepf8ZlevWiyBCuwxZdi4zI4k0LSE
+          W1bl9E8/CPKiHF2ZFVTpApGe7jZcGeohrXPuoc9znOeA0q6S8l+F55h75ieybz4B
+          n/B4Ou7tmuC3Sga+wPZGfhaUorBqRt1mBps9RrNmKm/y/MgIfANcKIIFJDuiqz6r
+          qtLljZKd8p2OmycAEQEAAbRAUExBTiBCIFRFU1QgT1dORVIgKFRFU1QgT05MWSkg
+          PHBsYW5iLXRlc3Qtb3duZXJAaW52YWxpZC5leGFtcGxlPokBzgQTAQoAOBYhBHVw
+          kCuC6diRClPR3hvAS5q7lq08BQJrKkleAhsDBQsJCAcCBhUKCQgLAgQWAgMBAh4B
+          AheAAAoJEBvAS5q7lq08ac0MAIabMRQV+F3c1Yj9aXFyu7bgVHbKHpOD5lEfDbal
+          m37xIzTC0unuPDzgxCIxCStoEms9FO8q8pQ67HC0M0qWB5rNuW5sRJ/6YDoNp7A0
+          OTtEvbD3akSjcbeBnwMPEjWokEq1LgmFHXQTufR0W4AuVxr5oBYXwifIc3A5g4Ij
+          ANMxfOknCwpWvKVV3z1R9Ki1C0WQG79oHSSYeoOLgKQU4EkllZFBZ7msQfIT4hm2
+          E7ISCEk442mid86OSO5PD+9W8in+19U/Zoc4TVte+xvFCsmeGDDpu1YS1impWwnY
+          S1WccpLREZ1Ik0/Y0QggAZdXIT1yU9IhNEto85c3ZeQ05MtArUk0ffZSDDY7hmwN
+          VXgHT28dHdkoRVhHbXlm7jVlwIst6pQJXnX4zfnh6z9/OqslmHSdwSvT+3TGYXNf
+          LD72FIuLsZ+u/MSnWC7FwuL8v3nrciBjRRWvzAGFi3kU+sB+Hhwf2lvTgGEsYaMF
+          r3tg8O1vgPawCaa+Wq9EbpJI6w==
+          =6aJf
+          -----END PGP PUBLIC KEY BLOCK-----
+      - key: OWNER_PUBLIC_KEY_FINGERPRINT
+        value: 7570902B82E9D8910A53D1DE1BC04B9ABB96AD3C
+      - key: CORS_ORIGIN
+        value: https://luckychain-plan-b-web-git-deploy-secure-46d682-wendychwa-collab.vercel.app
+      - key: PKCS11_TOKEN_LABEL
+        value: planb-staging
+      - key: PKCS11_KEY_LABEL
+        value: planb-draw-decrypt
+      - key: PKCS11_KEY_ID
+        value: "01"
+      - key: PKCS11_MODULE
+        value: /usr/lib/softhsm/libsofthsm2.so

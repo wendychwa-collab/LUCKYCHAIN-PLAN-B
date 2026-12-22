@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
-import { createSoftHsmDecryptor } from "./softhsm.mjs";
+import { createDecryptor } from "./decryptor.mjs";
 import { decryptEnvelope } from "./crypto.mjs";
 import { calculateCommitment, validateDrawPayload, verifyOwnerSignature } from "./manifest.mjs";
 
@@ -9,7 +9,7 @@ const queueDir = resolve(process.env.QUEUE_DIR || "./data/queue");
 const releasedDir = resolve(process.env.RELEASED_DIR || "./data/released");
 const ownerPublicKeyFile = resolve(process.env.OWNER_PUBLIC_KEY_FILE || "./keys/test-owner-public.asc");
 const pollMs = Math.max(250, Number(process.env.POLL_INTERVAL_MS || 1000));
-const worker = createSoftHsmDecryptor({
+const worker = createDecryptor({
   modulePath: process.env.PKCS11_MODULE,
   pin: process.env.SOFTHSM_PIN,
   keyLabel: process.env.PKCS11_KEY_LABEL || "planb-draw-decrypt",

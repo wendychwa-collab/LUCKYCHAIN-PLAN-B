@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/.next
+**/.env
+**/.env.*
+!**/.env.example
+data
+**/softhsm/tokens
+**/keys/*.pem
+**/keys/*.asc
+**/keys/*.der
