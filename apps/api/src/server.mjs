@@ -60,7 +60,7 @@ async function verifyReleasedRecord(released) {
   const fingerprint = process.env.OWNER_PUBLIC_KEY_FINGERPRINT;
   await verifyOwnerSignature(released?.signedManifest, armored, fingerprint);
   const signed = released.signedManifest;
-  const metadata = validateEncryptedManifest(signed);
+  const metadata = validateEncryptedManifest(signed, { requireFuture: false });
   if (String(released.round) !== metadata.round || String(signed.round) !== metadata.round) throw new Error("Released round does not match signed manifest");
   if (Date.now() < Date.parse(metadata.releaseAt)) throw new Error("Release timestamp has not been reached");
   const calculated = calculateCommitment({
