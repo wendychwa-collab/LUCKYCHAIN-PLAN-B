@@ -60,6 +60,7 @@ jobs:
         run: npm run test:softhsm -w @luckychain/plan-b-api
 
       - name: Run real SoftHSM integration test
+        if: always()
         working-directory: apps/crypto-worker
         run: npm run test:softhsm
 
