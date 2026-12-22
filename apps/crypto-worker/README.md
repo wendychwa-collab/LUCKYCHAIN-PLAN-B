@@ -1,41 +1,53 @@
-# PLAN B isolated crypto worker (free local test)
+# PLAN B isolated crypto worker
 
-This package is an isolated development/test worker for LUCKYCHAIN PLAN B. It is not production HSM infrastructure and must not receive the real OWNER private key.
+This package implements the test-only OWNER-signed release worker for LUCKYCHAIN-PLAN-B. It is integrated with the PLAN B API through a shared local queue and release directory. Do not use real OWNER private keys or production draw data in this test setup.
 
-## Security model
+## Release and key-handling flow
 
-- OWNER signs the manifest with an OWNER OpenPGP signing key. The worker pins both the OWNER public key and its full fingerprint; replacing the public-key file without changing the pinned fingerprint is rejected.
-- The draw envelope uses hybrid encryption: a random AES-256-GCM content key encrypts the draw payload; the content key is wrapped with the SoftHSM RSA public key using RSA-OAEP/SHA-256.
-- The matching RSA private key is generated inside the SoftHSM token and is marked sensitive/non-extractable by the provisioning procedure.
-- The worker verifies the OWNER detached signature before considering release time, then decrypts only after the signed releaseAt time, validates seven distinct numbers, and verifies the SHA-256 commitment.
-- The worker writes released results to a local output directory. It does not expose a public HTTP decrypt endpoint and is not yet connected to the existing API.
+1. The OWNER signs a manifest with an OpenPGP signing key. The API and Worker verify the detached signature against a pinned public-key fingerprint.
+2. The browser/API client encrypts the draw payload with AES-256-GCM. The random content key is wrapped using RSA-OAEP with SHA-256 and the public key exported from the token.
+3. The RSA private key is generated inside the SoftHSM token and provisioned as sensitive/non-extractable. Only the public key is exported.
+4. The Worker verifies the OWNER signature and waits until the signed `releaseAt` timestamp.
+5. The token performs the RSA private operation using `CKM_RSA_X_509`. The Worker then decodes the RSA-OAEP-SHA256 encoded block in process memory, uses the recovered content key to decrypt AES-256-GCM, validates the draw and checks the SHA-256 commitment.
+6. The Worker writes the released record. The API independently verifies the OWNER signature and commitment before exposing completed results.
 
-## Important limitations
+### Why OAEP decoding is performed in the Worker
 
-SoftHSM2 is software emulation. Its token files and PIN are on the same host, so a host administrator or compromised host can potentially copy token files, read the PIN, or control the worker. This is a workflow and API-separation test, not a hardware-backed security boundary.
+SoftHSM 2.6.1 rejects the `CKM_RSA_PKCS_OAEP` mechanism parameter structure used by the PKCS#11 OAEP interface. The compatibility path therefore keeps the RSA private-key operation inside the token but performs the OAEP-SHA256 mask/unmask and padding validation in the Worker process. The private key is never exported. This is a compatibility strategy for the test token; it is not a claim that SoftHSM provides a hardware security boundary.
 
-The current repository legacy API still accepts plaintext draws and has no OWNER authentication. Do not expose that API/admin publicly or treat this worker as integrated until a separate hardening change is reviewed and tested.
+For production hardware, verify the vendor's PKCS#11 support and security requirements. If the production HSM supports native RSA-OAEP-SHA256, prefer native OAEP inside that HSM and run a separate hardware-backed integration test.
 
-## Free local setup
+## SoftHSM limitations
 
-Run the worker unit tests and the full SoftHSM integration test from this package directory:
+SoftHSM2 is software emulation. Token files and PINs reside on the same host; a host administrator or compromised host can potentially copy token files, read the PIN, or control the Worker. This is an integration and workflow test, not hardware-backed key protection.
+
+The API uses local file-backed queue/release/state storage and is designed for one API/Worker instance with persistent storage. It does not yet provide distributed locking, a durable transactional queue, automatic crash recovery, production identity/session management, rate limiting, full audit retention, or a reviewed disaster-recovery process.
+
+## Local test
+
+From the repository root:
 
 ```bash
-npm install --workspaces=false
-npm test
+npm install
+npm test -w @luckychain/plan-b-api
+npm test -w @luckychain/plan-b-crypto-worker
+npm run test:softhsm -w @luckychain/plan-b-api
+cd apps/crypto-worker
 npm run test:softhsm
 ```
 
-The integration test creates a disposable OWNER key, a temporary SoftHSM token, a signed encrypted draw, verifies that no output exists before the scheduled release time, then checks the released numbers, OWNER signature, and SHA-256 commitment. It removes the temporary test directory after completion. The test PINs are disposable constants used only inside the isolated test process; never reuse them.
+The API integration test creates disposable test keys and a temporary SoftHSM token, starts the API-managed Worker, submits an OWNER-signed encrypted draw, waits for the scheduled release, and verifies that the API only reports completion after checking the released record. The independent Worker test also verifies the HSM operation and release file.
 
+Test PINs and generated keys are disposable. Never reuse them.
 
-Requires Node.js 20+, Docker or a Linux host, and SoftHSM2/OpenSC packages. All components are free/open source. The worker itself makes no paid cloud calls.
+## Required runtime configuration
 
-1. Install SoftHSM2 and OpenSC (softhsm2-util and pkcs11-tool).
-2. Create a local token and generate a non-extractable RSA key pair using scripts/provision-softhsm.sh.
-3. Export only the token public key for OWNER-side encryption.
-4. Place the OWNER public signing key at OWNER_PUBLIC_KEY_FILE and set OWNER_PUBLIC_KEY_FINGERPRINT to its full hexadecimal fingerprint. The worker refuses to run signature verification without the pin.
-5. Put signed manifest JSON files into QUEUE_DIR; the worker ignores them until signed releaseAt.
-6. Read released result JSON files from RELEASED_DIR.
+- `START_CRYPTO_WORKER=true`
+- `PLANB_ADMIN_TOKEN`: test-only API write gate (at least 32 random bytes outside CI)
+- `OWNER_PUBLIC_KEY_FILE` and `OWNER_PUBLIC_KEY_FINGERPRINT`
+- `DRAW_ENCRYPTION_PUBLIC_KEY_FILE`
+- `PKCS11_MODULE`, `SOFTHSM2_CONF`, `SOFTHSM_PIN`
+- `PKCS11_TOKEN_LABEL`, `PKCS11_KEY_LABEL`
+- `QUEUE_DIR`, `RELEASED_DIR`, `PLANB_DATA_FILE`
 
-Never commit .env, token files, PINs, private keys, real draw data, or released production results.
+Never commit `.env`, token files, PINs, private keys, real draw data, or production release records.
