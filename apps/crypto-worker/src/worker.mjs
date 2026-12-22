@@ -72,7 +72,9 @@ async function tick() {
   } finally { ticking = false; }
 }
 
-console.log("PLAN B isolated crypto worker started; it processes signed manifests only after releaseAt.");
+worker.ready();
+if (typeof process.send === "function") process.send({ type: "ready" });
+console.log("PLAN B isolated crypto worker ready; SoftHSM token session is open.");
 await tick();
 setInterval(() => { void tick().catch((error) => console.error("Worker tick failed:", error.message)); }, pollMs);
 
