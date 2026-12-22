@@ -136,7 +136,9 @@ export default function PlanBAdminPage() {
 
       <section style={{background:"#fffaf0",padding:24,borderRadius:14,border:"1px solid #d7c9a8",marginTop:24}}>
         <h2>基本设置</h2>
-        <label>网站品牌名称</label><input style={inputStyle} value={brand} maxLength={48} onChange={e=>setBrand(e.target.value)} />
+        <label>Owner API 测试口令（服务器环境变量 PLANB_ADMIN_TOKEN）</label>
+        <input type="password" style={inputStyle} value={adminToken} onChange={e=>setAdminToken(e.target.value)} autoComplete="off" placeholder="输入后台 Owner API 口令" />
+        <label style={{display:"block",marginTop:16}}>网站品牌名称</label><input style={inputStyle} value={brand} maxLength={48} onChange={e=>setBrand(e.target.value)} />
         <label style={{display:"block",marginTop:16}}>每日开奖时间（GMT+8）</label><input type="time" style={{...inputStyle,maxWidth:220}} value={drawTime} onChange={e=>setDrawTime(e.target.value)}/>
         <label style={{display:"block",marginTop:16}}>PGP 公钥（Armored Public Key）</label>
         <textarea style={{...inputStyle,minHeight:150,fontFamily:"monospace"}} value={publicKey} onChange={e=>setPublicKey(e.target.value)} placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----"/>
