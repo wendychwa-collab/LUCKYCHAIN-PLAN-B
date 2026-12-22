@@ -29,6 +29,7 @@ function bytesToHex(bytes: Uint8Array): string {
 
 export default function PlanBAdminPage() {
   const [brand,setBrand]=useState("LUCKYCHAIN");
+  const [adminToken,setAdminToken]=useState("");
   const [publicKey,setPublicKey]=useState("");
   const [ciphertext,setCiphertext]=useState("");
   const [privateKey,setPrivateKey]=useState("");
@@ -55,7 +56,7 @@ export default function PlanBAdminPage() {
   async function saveSettings(){
     setBusy(true);
     try {
-      const r=await fetch(API+"/api/settings",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({brandName:brand,pgpPublicKey:publicKey,drawTime})});
+      const r=await fetch(API+"/api/settings",{method:"PUT",headers:{"content-type":"application/json","authorization":"Bearer "+adminToken},body:JSON.stringify({brandName:brand,pgpPublicKey:publicKey,drawTime})});
       const data=await r.json();if(!r.ok)throw new Error(data.error);
       setStatus("品牌、PGP 公钥及每日开奖时间已保存。");
     } catch(e:any){setStatus(e.message||"保存失败");} finally{setBusy(false);}
@@ -117,7 +118,7 @@ export default function PlanBAdminPage() {
       const message=await openpgp.createMessage({text:canonicalJson(unsignedManifest)});
       const armoredSignature=await openpgp.sign({message,signingKeys:signingKey,detached:true,format:"armored"});
       const manifest={...unsignedManifest,signature:{algorithm:"OpenPGP-detached",armored:armoredSignature}};
-      const response=await fetch(API+"/api/draws",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({manifest})});
+      const response=await fetch(API+"/api/draws",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+adminToken},body:JSON.stringify({manifest})});
       const data=await response.json();if(!response.ok)throw new Error(data.error||"提交加密开奖计划失败");
       contentKey.fill(0);
       setStatus("加密开奖计划已送入 SoftHSM Worker 队列。API 未接收明文号码；Worker 将在指定时间解密并验证 OWNER 签名及 commitment。");
