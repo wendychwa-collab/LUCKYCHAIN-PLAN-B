@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch src/server.mjs",
     "start": "node src/server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "test:softhsm": "RUN_SOFTHSM_INTEGRATION=1 node --test test/softhsm-api.integration.test.mjs"
   },
   "engines": {
     "node": ">=20"
