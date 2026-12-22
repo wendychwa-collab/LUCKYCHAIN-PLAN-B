@@ -28,3 +28,14 @@ jobs:
       - run: npm install --workspace=apps/api
       - run: node --check apps/api/src/server.mjs
       - run: npm test -w @luckychain/plan-b-api
+
+  runner-diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Bare hosted runner allocation check
+        run: |
+          echo "PLAN B hosted runner allocation check"
+          uname -a
+          node --version
+          date -u
