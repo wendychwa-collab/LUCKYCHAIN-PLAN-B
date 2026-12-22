@@ -47,8 +47,8 @@ jobs:
           command -v softhsm2-util
           command -v pkcs11-tool
 
-      - name: Install repository dependencies
-        run: npm install
+      - name: Install API and Worker dependencies
+        run: npm install --workspace=apps/api --workspace=apps/crypto-worker
 
       - name: Run API tests
         run: npm test -w @luckychain/plan-b-api
