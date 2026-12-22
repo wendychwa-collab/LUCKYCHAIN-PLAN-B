@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { useAccount, useSendTransaction } from "wagmi";
 import Link from "next/link";
 import WalletIdentity from "../wallet-identity";
 import { animalGlyph, getNumberInfo } from "../number-calendar";
@@ -9,7 +10,7 @@ import "./play.css";
 const range = Array.from({ length: 49 }, (_, i) => i + 1);
 type PrizePool = { poolDate: string; snapshot: null | { amount: string; currency_code: string; created_at: string; source_note: string }; verifiedOnChain: boolean };
 type WalletMe = { authenticated: boolean; wallet: string; username?: string | null; avatar?: string; csrfToken: string | null };
-type GameBalance = { balance: string; initialGrant: string; granted: boolean };
+type PaymentConfig = { chainId: number; currency: "tBNB"; unitPriceWei: string; paymentAddress: string };
 type SelectionMode = "main" | "special";
 const elementClass: Record<ElementName,string> = { 木:"wood",火:"fire",土:"earth",金:"metal",水:"water" };
 
@@ -23,8 +24,9 @@ export default function PlayPage() {
   const [csrfToken, setCsrfToken] = useState("");
   const [wallet, setWallet] = useState("");
   const [profile, setProfile] = useState<{ username: string | null; avatar: string } | null>(null);
-  const [gameBalance, setGameBalance] = useState("0");
-  const [stake, setStake] = useState(25);
+  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
+  const { address: connectedAddress, chainId, isConnected } = useAccount();
+  const { sendTransactionAsync } = useSendTransaction();
   const [busy, setBusy] = useState(false);
   const [calendarDate, setCalendarDate] = useState(() => new Date());
   const sortedMain = useMemo(() => [...mainNumbers].sort((a, b) => a - b), [mainNumbers]);
@@ -37,13 +39,11 @@ export default function PlayPage() {
   useEffect(() => {
     let active = true;
     fetch("/api/v1/prize-pool/current", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active && data) setPool(data); }).catch(() => {});
+    fetch("/api/v1/testnet/payments/config", { cache: "no-store" }).then(async r => { if (!r.ok) throw new Error("測試網收款設定尚未完成，暫時不能付款"); return r.json() as Promise<PaymentConfig>; }).then(data => { if (active && data.chainId === 97 && data.currency === "tBNB") setPaymentConfig(data); }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "無法讀取測試網付款設定"); });
     fetch("/api/v1/wallet-auth/me", { credentials: "same-origin", cache: "no-store" }).then(async r => r.ok ? r.json() as Promise<WalletMe> : null).then(async me => {
       if (!active || !me?.authenticated) { if (active) { setWallet(""); setProfile(null); } return; }
       setWallet(me.wallet); setProfile({ username: me.username ?? null, avatar: me.avatar || "🌱" }); setCsrfToken(me.csrfToken || "");
-      const response = await fetch("/api/v1/wallet-auth/game-points", { credentials: "same-origin", cache: "no-store" });
-      if (!response.ok) throw new Error("無法讀取遊戲積分");
-      const points = await response.json() as GameBalance;
-      if (active) setGameBalance(points.balance);
+
     }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "遊戲積分讀取失敗"); });
     return () => { active = false; };
   }, []);
@@ -100,22 +100,19 @@ export default function PlayPage() {
 
   async function submitGameWager() {
     setError(""); setNotice("");
-    if (!wallet || !csrfToken) { setError("請先到用戶中心連接錢包並完成簽名登入。"); return; }
+    if (!wallet || !csrfToken || !isConnected || !connectedAddress) { setError("請先到用戶中心連接錢包並完成簽名登入。"); return; }
+    if (connectedAddress.toLowerCase() !== wallet.toLowerCase()) { setError("目前連接的錢包與已登入錢包不一致，請重新登入。"); return; }
+    if (chainId !== 97) { setError("安全限制：只接受 BNB Testnet（Chain ID 97）。請切換至測試網，主網及其他網絡一律拒絕。"); return; }
+    if (!paymentConfig || paymentConfig.chainId !== 97 || !/^0x[a-fA-F0-9]{40}$/.test(paymentConfig.paymentAddress)) { setError("測試網收款設定無效，已停止付款。"); return; }
     if (mainNumbers.length !== 6 || specialNumber === null) { setError("請完成六個平码及一個特码的選擇。"); return; }
-    if (!Number.isInteger(stake) || stake < 1 || stake > 1000) { setError("投注紀錄額度必須為 1 至 1,000 積分。"); return; }
-    if (BigInt(gameBalance) < BigInt(stake)) { setError("遊戲積分不足，請確認目前餘額。"); return; }
     setBusy(true);
     try {
-      const response = await fetch("/api/v1/wallet-auth/game-wagers", {
-        method: "POST", credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-        body: JSON.stringify({ mainNumbers: sortedMain, specialNumber, stakePoints: stake, idempotencyKey: crypto.randomUUID() }),
-      });
+      const txHash = await sendTransactionAsync({ to: paymentConfig.paymentAddress as any, value: BigInt(paymentConfig.unitPriceWei), chainId: 97 });
+      const response = await fetch("/api/v1/testnet/payments/verify", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken }, body: JSON.stringify({ chainId: 97, txHash, wallet: connectedAddress, mainNumbers: sortedMain, specialNumber }) });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.message || "投注紀錄未完成");
-      setGameBalance(payload.balance);
-      setNotice("投注紀錄已建立（" + payload.ticketId + "），扣除 " + stake + " 積分。這些為 BNB 測試網遊戲積分，不具現金價值。");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "投注紀錄未完成"); }
+      if (!response.ok) throw new Error(payload.error || "鏈上付款驗證未完成；請保留交易哈希並聯絡管理員，勿重複付款。交易：" + txHash);
+      setNotice("測試網付款已驗證，注單 " + payload.ticketId + " 已建立。金額：0.0001 tBNB。交易：" + txHash);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "測試網付款未完成"); }
     finally { setBusy(false); }
   }
 
@@ -132,7 +129,7 @@ export default function PlayPage() {
         <strong>{pool?.snapshot ? Number(pool.snapshot.amount).toLocaleString("en-US",{maximumFractionDigits:8}) + " " + pool.snapshot.currency_code : "—"}</strong>
         <small className="pool-proof">{pool?.snapshot ? "更新於 " + new Date(pool.snapshot.created_at).toLocaleString("zh-TW",{timeZone:"Asia/Taipei",hour12:false}) : "等待管理員公布"} · 管理員公布快照，非鏈上餘額證明</small>
       </section>
-      <div className="round-banner"><div><span>目前模式</span><b>BNB 測試網</b><small>僅使用遊戲積分，不涉及金錢</small></div><div><span>遊戲積分餘額</span><b>{Number(gameBalance).toLocaleString("en-US")}</b><small>{wallet ? "錢包已驗證" : "請先登入用戶中心"}</small></div><div><span>本次投注紀錄</span><b>{stake} 積分</b><small>每注扣除遊戲積分</small></div></div>
+      <div className="round-banner"><div><span>目前模式</span><b>BNB 測試網</b><small>僅限 BNB Testnet；禁止主網及真實資金</small></div><div><span>每組七球價格</span><b>0.0001 tBNB</b><small>每完整一注固定價格</small></div><div><span>付款網絡</span><b>BNB Testnet</b><small>Chain ID 97 only</small></div></div>
       <div className="play-layout">
         <section className="picker-panel">
           <div className="picker-title"><div><span className="portal-overline">NUMBER SELECTION</span><h2>選碼區</h2></div><span>{mainNumbers.length} / 6 平码 · {specialNumber === null ? "特码未選" : "特码已選"}</span></div>
@@ -157,14 +154,14 @@ export default function PlayPage() {
           <span className="portal-overline">GAME TICKET</span><h2>注單預覽</h2>
           <p>平码（六個）</p><div className="ticket-balls">{Array.from({length:6},(_,i)=><span key={i} className={sortedMain[i]?"filled":""}>{sortedMain[i]?String(sortedMain[i]).padStart(2,"0"):"—"}</span>)}</div>
           <div className="ticket-row ticket-special-row"><span>已選特码</span><b className="ticket-special">{specialNumber===null?"尚未選擇":String(specialNumber).padStart(2,"0")}</b></div>
-          <div className="ticket-row"><span>遊戲積分餘額</span><b>{Number(gameBalance).toLocaleString("en-US")}</b></div>
-          <label className="stake-label">本次扣除積分 <input type="number" min={1} max={1000} value={stake} onChange={e=>setStake(Number(e.target.value))}/></label>
-          <button className="ticket-submit" disabled={busy || !wallet || mainNumbers.length!==6 || specialNumber===null || Number(gameBalance)<stake} onClick={()=>void submitGameWager()}>{busy?"處理中…":"提交投注紀錄"}</button>
+          <div className="ticket-row"><span>每組七球價格</span><b>0.0001 tBNB</b></div>
+          <div className="ticket-row"><span>目前網絡</span><b>{chainId === 97 ? "BNB Testnet ✓" : "非測試網，禁止付款"}</b></div>
+          <button className="ticket-submit" disabled={busy || !wallet || !isConnected || !paymentConfig || chainId!==97 || mainNumbers.length!==6 || specialNumber===null} onClick={()=>void submitGameWager()}>{busy?"等待鏈上確認…":"支付 0.0001 tBNB 並建立注單"}</button>
           {!wallet && <Link className="ticket-login-link" href="/account">連接錢包並登入 ↗</Link>}
-          <small>此頁只供投注紀錄流程；積分不可轉讓、不可兌換、不可提現，不代表正式投注或派彩。</small>
+          <small>僅供 BNB Testnet 技術測試。每組完整七球收取 0.0001 tBNB；測試幣無真實價值。請勿使用 BNB 主網或真實資金。</small>
         </aside>
       </div>
-      <section className="play-rules"><h2>玩法與公平性說明</h2><div><p><b>號碼範圍</b> 01–49；選擇六個不同平码，再選一個不同的特码。</p><p><b>正式隨機機制</b> 正式開獎規劃使用鏈上 VRF；快速選號僅供玩家自行挑選號碼，正式開獎結果以鏈上 VRF 為準。</p><p><b>獎池資訊</b> 今日獎池以平台公布快照展示，未標示鏈上驗證前不代表鏈上合約資產餘額。</p><p><b>遊戲積分</b> 使用 BNB 測試網遊戲點數，不可轉讓、兌換或提現。</p></div></section>
+      <section className="play-rules"><h2>玩法與公平性說明</h2><div><p><b>號碼範圍</b> 01–49；選擇六個不同平码，再選一個不同的特码。</p><p><b>正式隨機機制</b> 正式開獎規劃使用鏈上 VRF；快速選號僅供玩家自行挑選號碼，正式開獎結果以鏈上 VRF 為準。</p><p><b>獎池資訊</b> 今日獎池以平台公布快照展示，未標示鏈上驗證前不代表鏈上合約資產餘額。</p><p><b>測試網價格</b> 每組完整七球為 0.0001 tBNB；只接受 Chain ID 97，主網及其他網絡一律拒絕。</p></div></section>
     </section>
   </main>;
 }
