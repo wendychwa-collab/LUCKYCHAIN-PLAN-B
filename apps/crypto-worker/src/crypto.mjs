@@ -13,7 +13,11 @@ export function decryptEnvelope(envelope, unwrapKey) {
     const decipher = createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-    return JSON.parse(plaintext.toString("utf8"));
+    try {
+      return JSON.parse(plaintext.toString("utf8"));
+    } finally {
+      plaintext.fill(0);
+    }
   } finally {
     key.fill(0);
   }
