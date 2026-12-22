@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile, link, unlink, rename } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -51,6 +51,18 @@ async function body(req) {
   }
   try { return raw ? JSON.parse(raw) : {}; }
   catch { throw Object.assign(new Error("Request body must be valid JSON"), { statusCode: 400 }); }
+}
+function adminAuthError(req) {
+  const expected = process.env.PLANB_ADMIN_TOKEN || "";
+  if (!expected) return { status: 503, error: "PLANB_ADMIN_TOKEN is not configured; administrative writes are disabled" };
+  const header = String(req.headers.authorization || "");
+  const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const expectedBytes = Buffer.from(expected);
+  const suppliedBytes = Buffer.from(supplied);
+  if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
+    return { status: 401, error: "Owner API authorization is required" };
+  }
+  return null;
 }
 async function ownerPublicKey() {
   if (process.env.OWNER_PUBLIC_KEY_ARMORED) return process.env.OWNER_PUBLIC_KEY_ARMORED;
