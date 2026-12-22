@@ -231,7 +231,9 @@ const server = createServer(async (req, res) => {
     }
     return send(res, 404, { error: "Not found" });
   } catch (error) {
-    return send(res, error?.statusCode || 500, { error: error?.message || "Internal server error" });
+    const status = error?.statusCode || 500;
+    if (status >= 500) console.error("PLAN B API request failed:", error);
+    return send(res, status, { error: status >= 500 ? "Internal server error" : (error?.message || "Request failed") });
   }
 });
 
