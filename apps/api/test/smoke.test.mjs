@@ -31,7 +31,8 @@ before(async () => {
       RELEASED_DIR: releasedDir,
       OWNER_PUBLIC_KEY_ARMORED: ownerPublicKey,
       OWNER_PUBLIC_KEY_FINGERPRINT: ownerFingerprint,
-      PLANB_ADMIN_TOKEN: "planb-test-owner-token-0123456789-abcd"
+      PLANB_ADMIN_TOKEN: "planb-test-owner-token-0123456789-abcd",
+      CORS_ORIGIN: "https://preview.example,https://prod.example,http://localhost:3000"
     },
     stdio: "ignore"
   });
@@ -78,6 +79,17 @@ test("health and PGP/brand settings", async () => {
   const health = await fetch(base + "/health");
   const healthData = await health.json();
   assert.equal(healthData.mode, "signed-encrypted-draws");
+
+  const productionOrigin = await fetch(base + "/health", { headers: { origin: "https://prod.example" } });
+  assert.equal(productionOrigin.headers.get("access-control-allow-origin"), "https://prod.example");
+  const previewPreflight = await fetch(base + "/api/draws", {
+    method: "OPTIONS",
+    headers: { origin: "https://preview.example", "access-control-request-method": "POST" }
+  });
+  assert.equal(previewPreflight.status, 204);
+  assert.equal(previewPreflight.headers.get("access-control-allow-origin"), "https://preview.example");
+  const rejectedOrigin = await fetch(base + "/health", { headers: { origin: "https://not-allowed.example" } });
+  assert.equal(rejectedOrigin.headers.get("access-control-allow-origin"), null);
   const save = await fetch(base + "/api/settings", {
     method: "PUT",
     headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
