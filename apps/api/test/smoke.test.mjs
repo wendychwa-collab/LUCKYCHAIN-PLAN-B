@@ -133,6 +133,17 @@ test("API accepts only OWNER-signed encrypted manifests and queues no plaintext 
   assert.equal(unauthorizedComplete.status, 401);
   const complete = await fetch(base + "/api/draws/20261221/complete", { method: "POST", headers: { authorization: "Bearer planb-test-owner-token-0123456789-abcd" } });
   assert.equal(complete.status, 409);
+
+  const concurrentManifests = await Promise.all([makeSignedManifest("20261224"), makeSignedManifest("20261225")]);
+  const concurrentResults = await Promise.all(concurrentManifests.map((item) => fetch(base + "/api/draws", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: JSON.stringify({ manifest: item })
+  })));
+  assert.deepEqual(concurrentResults.map((response) => response.status), [201, 201]);
+  const afterConcurrent = await fetch(base + "/api/draws");
+  const rounds = (await afterConcurrent.json()).map((item) => item.round);
+  assert.ok(rounds.includes("20261224") && rounds.includes("20261225"), "Concurrent API writes must not lose either scheduled draw");
 });
 
 test("API rejects plaintext draw submissions and invalid OWNER signatures", async () => {
