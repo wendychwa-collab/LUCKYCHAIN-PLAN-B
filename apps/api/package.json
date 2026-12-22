@@ -1,14 +1,18 @@
 {
   "name": "@luckychain/plan-b-api",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node --watch src/server.mjs",
     "start": "node src/server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "test:softhsm": "RUN_SOFTHSM_INTEGRATION=1 node --test test/softhsm-api.integration.test.mjs"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "openpgp": "^6.2.2"
   }
 }

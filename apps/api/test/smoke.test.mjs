@@ -1,46 +1,175 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { unlink } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
+import { generateKey, readKey, readPrivateKey, createMessage, sign } from "openpgp";
+import { canonicalJson, calculateCommitment, PROJECT_ID, MANIFEST_SCHEMA } from "../src/manifest.mjs";
 
 const port = 43179;
+const root = new URL("..", import.meta.url);
 const dataFile = `/tmp/plan-b-api-test-${process.pid}.json`;
-let child;
+const queueDir = `/tmp/plan-b-api-queue-${process.pid}`;
+const releasedDir = `/tmp/plan-b-api-released-${process.pid}`;
 const base = `http://127.0.0.1:${port}`;
+let child;
+let ownerPrivateKey;
+let ownerPublicKey;
+let ownerFingerprint;
 
 before(async () => {
-  child = spawn(process.execPath, ["src/server.mjs"], { cwd: new URL("..", import.meta.url), env: { ...process.env, PORT: String(port), PLANB_DATA_FILE: dataFile }, stdio: "ignore" });
-  for (let i = 0; i < 40; i++) {
-    try { const r = await fetch(base + "/health"); if (r.ok) return; } catch {}
-    await new Promise(resolve => setTimeout(resolve, 150));
+  const generated = await generateKey({ type: "ecc", curve: "ed25519", userIDs: [{ name: "PLAN B TEST OWNER" }], format: "armored" });
+  ownerPrivateKey = await readPrivateKey({ armoredKey: generated.privateKey });
+  ownerPublicKey = generated.publicKey;
+  ownerFingerprint = (await readKey({ armoredKey: ownerPublicKey })).getFingerprint().toUpperCase();
+  child = spawn(process.execPath, ["src/server.mjs"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      PLANB_DATA_FILE: dataFile,
+      QUEUE_DIR: queueDir,
+      RELEASED_DIR: releasedDir,
+      OWNER_PUBLIC_KEY_ARMORED: ownerPublicKey,
+      OWNER_PUBLIC_KEY_FINGERPRINT: ownerFingerprint,
+      PLANB_ADMIN_TOKEN: "planb-test-owner-token-0123456789-abcd"
+    },
+    stdio: "ignore"
+  });
+  for (let i = 0; i < 50; i++) {
+    try { const response = await fetch(base + "/health"); if (response.ok) return; } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 150));
   }
   throw new Error("PLAN B API did not start");
 });
-after(async () => { child?.kill("SIGTERM"); try { await unlink(dataFile); } catch {} });
 
-test("health and PGP/brand settings", async () => {
-  const health = await fetch(base + "/health");
-  assert.equal((await health.json()).mode, "manual-scheduled-draw");
-  const save = await fetch(base + "/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ brandName: "PLAN B DEMO", pgpPublicKey: "PUBLIC KEY PLACEHOLDER", drawTime: "20:30" }) });
-  const settings = await save.json();
-  assert.equal(settings.brandName, "PLAN B DEMO");
-  assert.equal(settings.pgpPublicKey, "PUBLIC KEY PLACEHOLDER");
-  assert.equal(settings.drawTime, "20:30");
+after(async () => {
+  child?.kill("SIGTERM");
+  await Promise.all([dataFile, queueDir, releasedDir].map((path) => rm(path, { recursive: true, force: true })));
 });
 
-test("scheduled draw validation, duplicate prevention and completion", async () => {
-  const scheduledAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-  const bad = await fetch(base + "/api/draws", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ round: "20261221", mainNumbers: [1,2,3,4,5,6], specialNumber: 6, scheduledAt }) });
-  assert.equal(bad.status, 400);
-  const create = await fetch(base + "/api/draws", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ round: "20261221", mainNumbers: [1,2,3,4,5,6], specialNumber: 7, scheduledAt }) });
+async function makeSignedManifest(round = "20261221") {
+  const payload = { round, mainNumbers: [1, 2, 3, 4, 5, 6], specialNumber: 7, nonce: "a".repeat(64) };
+  const unsigned = {
+    schema: MANIFEST_SCHEMA,
+    project: PROJECT_ID,
+    round,
+    releaseAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    commitment: { algorithm: "SHA-256", value: calculateCommitment(payload) },
+    envelope: {
+      algorithm: "RSA-OAEP-256+A256GCM",
+      wrappedKey: Buffer.alloc(384, 7).toString("base64"),
+      iv: Buffer.alloc(12, 8).toString("base64"),
+      tag: Buffer.alloc(16, 9).toString("base64"),
+      ciphertext: Buffer.from("encrypted-only-test-payload").toString("base64")
+    }
+  };
+  const message = await createMessage({ text: canonicalJson(unsigned) });
+  const armored = await sign({ message, signingKeys: ownerPrivateKey, detached: true, format: "armored" });
+  return { ...unsigned, signature: { algorithm: "OpenPGP-detached", armored } };
+}
+
+test("health and PGP/brand settings", async () => {
+  const unauthorized = await fetch(base + "/api/settings", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ brandName: "UNAUTHORIZED" })
+  });
+  assert.equal(unauthorized.status, 401);
+  const health = await fetch(base + "/health");
+  const healthData = await health.json();
+  assert.equal(healthData.mode, "signed-encrypted-draws");
+  const save = await fetch(base + "/api/settings", {
+    method: "PUT",
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: JSON.stringify({ brandName: "PLAN B DEMO", pgpPublicKey: ownerPublicKey, drawTime: "20:30" })
+  });
+  const settings = await save.json();
+  assert.equal(settings.brandName, "PLAN B DEMO");
+  assert.equal(settings.pgpPublicKey, ownerPublicKey);
+  assert.equal(settings.drawTime, "20:30");
+
+  const unrelatedKey = await generateKey({ type: "ecc", curve: "ed25519", userIDs: [{ name: "UNRELATED TEST KEY" }], format: "armored" });
+  const mismatched = await fetch(base + "/api/settings", {
+    method: "PUT",
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: JSON.stringify({ pgpPublicKey: unrelatedKey.publicKey })
+  });
+  assert.equal(mismatched.status, 400);
+});
+
+test("API accepts only OWNER-signed encrypted manifests and queues no plaintext numbers", async () => {
+  const manifest = await makeSignedManifest();
+  const create = await fetch(base + "/api/draws", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: JSON.stringify({ manifest })
+  });
   assert.equal(create.status, 201);
   const draw = await create.json();
-  assert.match(draw.description, /^PLAN B DEMO/);
+  assert.equal(draw.round, "20261221");
   assert.equal(draw.status, "scheduled");
+
+  const queued = await readFile(`${queueDir}/20261221.json`, "utf8");
+  assert.equal(queued.includes('"mainNumbers"'), false);
+  assert.equal(queued.includes('"specialNumber"'), false);
+
+  const records = await fetch(base + "/api/draws");
+  const listed = await records.json();
+  assert.equal(listed[0].status, "scheduled");
+  assert.equal(listed[0].brandName, "PLAN B DEMO");
+  assert.equal(Object.hasOwn(listed[0], "mainNumbers"), false);
+
   const next = await fetch(base + "/api/draws/next");
   assert.equal((await next.json()).round, "20261221");
-  const duplicate = await fetch(base + "/api/draws", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ round: "20261221", mainNumbers: [8,9,10,11,12,13], specialNumber: 14, scheduledAt }) });
+
+  const duplicate = await fetch(base + "/api/draws", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: JSON.stringify({ manifest })
+  });
   assert.equal(duplicate.status, 409);
-  const complete = await fetch(base + "/api/draws/20261221/complete", { method: "POST" });
-  assert.equal((await complete.json()).status, "completed");
+
+  const unauthorizedComplete = await fetch(base + "/api/draws/20261221/complete", { method: "POST" });
+  assert.equal(unauthorizedComplete.status, 401);
+  const complete = await fetch(base + "/api/draws/20261221/complete", { method: "POST", headers: { authorization: "Bearer planb-test-owner-token-0123456789-abcd" } });
+  assert.equal(complete.status, 409);
+
+  const concurrentManifests = await Promise.all([makeSignedManifest("20261224"), makeSignedManifest("20261225")]);
+  const concurrentResults = await Promise.all(concurrentManifests.map((item) => fetch(base + "/api/draws", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: JSON.stringify({ manifest: item })
+  })));
+  assert.deepEqual(concurrentResults.map((response) => response.status), [201, 201]);
+  const afterConcurrent = await fetch(base + "/api/draws");
+  const rounds = (await afterConcurrent.json()).map((item) => item.round);
+  assert.ok(rounds.includes("20261224") && rounds.includes("20261225"), "Concurrent API writes must not lose either scheduled draw");
+});
+
+test("API rejects plaintext draw submissions and invalid OWNER signatures", async () => {
+  const scheduledAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const plaintext = await fetch(base + "/api/draws", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: JSON.stringify({ round: "20261222", mainNumbers: [1, 2, 3, 4, 5, 6], specialNumber: 7, scheduledAt })
+  });
+  assert.equal(plaintext.status, 400);
+
+  const manifest = await makeSignedManifest("20261223");
+  manifest.round = "20269999";
+  const invalid = await fetch(base + "/api/draws", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: JSON.stringify({ manifest })
+  });
+  assert.equal(invalid.status, 401);
+});
+
+test("API enforces the request body size limit in bytes", async () => {
+  const oversized = await fetch(base + "/api/draws", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: "x".repeat(1024 * 1024 + 1)
+  });
+  assert.equal(oversized.status, 413);
 });

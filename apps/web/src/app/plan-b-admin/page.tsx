@@ -8,8 +8,28 @@ const inputStyle: React.CSSProperties = { padding: "12px 14px", border: "1px sol
 
 type DrawPayload = { round: string; mainNumbers: number[]; specialNumber: number };
 
+function canonicalJson(value: any): string {
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  if (value && typeof value === "object") return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonicalJson(value[key])).join(",") + "}";
+  return JSON.stringify(value);
+}
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+function pemToBytes(pem: string): Uint8Array {
+  const body = pem.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s/g, "");
+  return Uint8Array.from(atob(body), (char) => char.charCodeAt(0));
+}
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+
 export default function PlanBAdminPage() {
   const [brand,setBrand]=useState("LUCKYCHAIN");
+  const [adminToken,setAdminToken]=useState("");
   const [publicKey,setPublicKey]=useState("");
   const [ciphertext,setCiphertext]=useState("");
   const [privateKey,setPrivateKey]=useState("");
@@ -36,7 +56,7 @@ export default function PlanBAdminPage() {
   async function saveSettings(){
     setBusy(true);
     try {
-      const r=await fetch(API+"/api/settings",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({brandName:brand,pgpPublicKey:publicKey,drawTime})});
+      const r=await fetch(API+"/api/settings",{method:"PUT",headers:{"content-type":"application/json","authorization":"Bearer "+adminToken},body:JSON.stringify({brandName:brand,pgpPublicKey:publicKey,drawTime})});
       const data=await r.json();if(!r.ok)throw new Error(data.error);
       setStatus("品牌、PGP 公钥及每日开奖时间已保存。");
     } catch(e:any){setStatus(e.message||"保存失败");} finally{setBusy(false);}
@@ -71,12 +91,43 @@ export default function PlanBAdminPage() {
       if(!parts)throw new Error("开奖时间格式无效。");
       const [,yy,mm,dd,hh,mi]=parts;
       const date=new Date(Date.UTC(Number(yy),Number(mm)-1,Number(dd),Number(hh)-8,Number(mi)));
-      const r=await fetch(API+"/api/draws",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({round,mainNumbers:main.split(/[,，\s]+/).filter(Boolean).map(Number),specialNumber:Number(special),scheduledAt:date.toISOString()})});
-      const data=await r.json();if(!r.ok)throw new Error(data.error);
-      setStatus("开奖计划已建立。前端开奖机将在设定时间自动启动，并按这组号码逐颗揭晓。");
+      if(Number.isNaN(date.getTime())||date.getTime()<=Date.now())throw new Error("开奖时间必须是未来时间。");
+      const numbers=main.split(/[,，\s]+/).filter(Boolean).map(Number);
+      const specialNumber=Number(special);
+      if(numbers.length!==6||[...numbers,specialNumber].some(n=>!Number.isInteger(n)||n<1||n>49)||new Set([...numbers,specialNumber]).size!==7) throw new Error("号码必须是 1–49 的七个不同号码。");
+
+      const publicResponse=await fetch(API+"/api/crypto/public-key",{cache:"no-store"});
+      const publicData=await publicResponse.json();
+      if(!publicResponse.ok||!publicData.publicKey)throw new Error(publicData.error||"后台尚未配置 SoftHSM 对应的加密公钥。");
+      const rsaPublicKey=await crypto.subtle.importKey("spki",pemToBytes(publicData.publicKey).buffer as ArrayBuffer,{name:"RSA-OAEP",hash:"SHA-256"},false,["encrypt"]);
+      const payload={round:String(round),mainNumbers:numbers,specialNumber,nonce:bytesToHex(crypto.getRandomValues(new Uint8Array(32)))};
+      const committed={project:"LUCKYCHAIN-PLAN-B",round:payload.round,mainNumbers:payload.mainNumbers,specialNumber:payload.specialNumber,nonce:payload.nonce};
+      const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(canonicalJson(committed))));
+      const contentKey=crypto.getRandomValues(new Uint8Array(32));
+      try {
+        const iv=crypto.getRandomValues(new Uint8Array(12));
+        const aesKey=await crypto.subtle.importKey("raw",contentKey,{name:"AES-GCM"},false,["encrypt"]);
+        const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},aesKey,new TextEncoder().encode(JSON.stringify(payload))));
+        const wrappedKey=new Uint8Array(await crypto.subtle.encrypt({name:"RSA-OAEP"},rsaPublicKey,contentKey));
+        const unsignedManifest={
+          schema:"planb.draw.v1",project:"LUCKYCHAIN-PLAN-B",round:payload.round,releaseAt:date.toISOString(),
+          commitment:{algorithm:"SHA-256",value:bytesToHex(digest)},
+          envelope:{algorithm:"RSA-OAEP-256+A256GCM",wrappedKey:bytesToBase64(wrappedKey),iv:bytesToBase64(iv),tag:bytesToBase64(encrypted.slice(-16)),ciphertext:bytesToBase64(encrypted.slice(0,-16))}
+        };
+        const privateKeyObj=await openpgp.readPrivateKey({armoredKey:privateKey.trim()});
+        const signingKey=privateKeyObj.isDecrypted()?privateKeyObj:await openpgp.decryptKey({privateKey:privateKeyObj,passphrase});
+        const message=await openpgp.createMessage({text:canonicalJson(unsignedManifest)});
+        const armoredSignature=await openpgp.sign({message,signingKeys:signingKey,detached:true,format:"armored"});
+        const manifest={...unsignedManifest,signature:{algorithm:"OpenPGP-detached",armored:armoredSignature}};
+        const response=await fetch(API+"/api/draws",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+adminToken},body:JSON.stringify({manifest})});
+        const data=await response.json();if(!response.ok)throw new Error(data.error||"提交加密开奖计划失败");
+      } finally {
+        contentKey.fill(0);
+      }
+      setStatus("加密开奖计划已送入 SoftHSM Worker 队列。API 未接收明文号码；Worker 将在指定时间解密并验证 OWNER 签名及 commitment。");
       setCiphertext("");setPrivateKey("");setPassphrase("");setDecrypted(false);setRound("");setMain("");setSpecial("");setScheduledAt("");
       await refresh();
-    }catch(e:any){setStatus(e.message||"建立开奖计划失败");}finally{setBusy(false);}
+    }catch(e:any){setStatus(e.message||"建立加密开奖计划失败");}finally{setBusy(false);}
   }
 
   return <main style={{minHeight:"100vh",background:"#f2eee4",color:"#292319",padding:"40px 20px",fontFamily:"Arial,sans-serif"}}>
@@ -88,7 +139,9 @@ export default function PlanBAdminPage() {
 
       <section style={{background:"#fffaf0",padding:24,borderRadius:14,border:"1px solid #d7c9a8",marginTop:24}}>
         <h2>基本设置</h2>
-        <label>网站品牌名称</label><input style={inputStyle} value={brand} maxLength={48} onChange={e=>setBrand(e.target.value)} />
+        <label>Owner API 测试口令（服务器环境变量 PLANB_ADMIN_TOKEN）</label>
+        <input type="password" style={inputStyle} value={adminToken} onChange={e=>setAdminToken(e.target.value)} autoComplete="off" placeholder="输入后台 Owner API 口令" />
+        <label style={{display:"block",marginTop:16}}>网站品牌名称</label><input style={inputStyle} value={brand} maxLength={48} onChange={e=>setBrand(e.target.value)} />
         <label style={{display:"block",marginTop:16}}>每日开奖时间（GMT+8）</label><input type="time" style={{...inputStyle,maxWidth:220}} value={drawTime} onChange={e=>setDrawTime(e.target.value)}/>
         <label style={{display:"block",marginTop:16}}>PGP 公钥（Armored Public Key）</label>
         <textarea style={{...inputStyle,minHeight:150,fontFamily:"monospace"}} value={publicKey} onChange={e=>setPublicKey(e.target.value)} placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----"/>
@@ -123,7 +176,7 @@ export default function PlanBAdminPage() {
 
       <section style={{background:"#fffaf0",padding:24,borderRadius:14,border:"1px solid #d7c9a8",marginTop:18}}>
         <h2>开奖计划记录</h2>
-        {records.length===0?<p>暂无开奖计划</p>:records.map(d=><article key={d.round} style={{borderTop:"1px solid #ddd2bd",padding:"12px 0"}}><b>第 {d.round} 期 · {d.brandName}</b><div>{d.description}</div><small>开奖时间：{new Date(d.scheduledAt).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} · {d.status==="completed"?"已完成":"等待开奖"}</small></article>)}
+        {records.length===0?<p>暂无开奖计划</p>:records.map(d=><article key={d.round} style={{borderTop:"1px solid #ddd2bd",padding:"12px 0"}}><b>第 {d.round} 期</b><div>Commitment：{d.commitment||"—"}</div><small>开奖时间：{new Date(d.scheduledAt).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} · {d.status==="completed"?"已完成":d.status==="scheduled"?"等待 SoftHSM Worker":"状态待核验"}</small>{d.status==="completed"&&<div>平码：{d.mainNumbers?.join("、")}｜特码：{d.specialNumber}</div>}</article>)}
       </section>
       <p style={{fontSize:12,color:"#837b6b",marginTop:24}}>提示：免费测试版采用轻量文件存储；PGP 解密在浏览器本机完成。请不要在公共电脑使用私钥。公开部署前必须增加 OWNER 登录保护及 HTTPS。</p>
     </section>

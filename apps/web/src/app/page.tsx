@@ -155,7 +155,7 @@ export default function HomePage() {
       setSpecialShown(true);
       setRolling(false);
       setPhase(`本輪開獎完成 · 特碼 ${String(number).padStart(2, "0")}`);
-      if (scheduledDraw) fetch(PLAN_B_API + `/api/draws/${encodeURIComponent(scheduledDraw.round)}/complete`, { method: "POST" }).then(() => fetch(PLAN_B_API + "/api/draws/next", { cache: "no-store" })).then(r => r.ok ? r.json() : null).then(setScheduledDraw).catch(() => {});
+      if (scheduledDraw) fetch(PLAN_B_API + "/api/draws/next", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(setScheduledDraw).catch(() => {});
     }
   }
   const countdownParts = formatCountdown(countdown);

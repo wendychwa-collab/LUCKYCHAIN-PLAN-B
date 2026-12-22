@@ -1,4 +1,8 @@
 name: PLAN B CI
+
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
@@ -12,8 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm install
+      - run: npm install --workspace=apps/web
       - run: npm run build
   api-smoke:
     runs-on: ubuntu-latest
@@ -22,5 +25,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm install --workspace=apps/api
       - run: node --check apps/api/src/server.mjs
       - run: npm test -w @luckychain/plan-b-api
+
+  runner-diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Bare hosted runner allocation check
+        run: |
+          echo "PLAN B hosted runner allocation check"
+          uname -a
+          node --version
+          date -u
+
+  runner-diagnostic-windows:
+    runs-on: windows-latest
+    timeout-minutes: 3
+    steps:
+      - name: Bare Windows hosted runner allocation check
+        run: |
+          Write-Output "PLAN B Windows hosted runner allocation check"
+          $PSVersionTable.PSVersion
+          node --version
+          Get-Date -AsUTC

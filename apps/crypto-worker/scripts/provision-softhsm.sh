@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 : "${SOFTHSM_PIN:?Set SOFTHSM_PIN in your local shell}"
 : "${SOFTHSM_SO_PIN:?Set SOFTHSM_SO_PIN in your local shell}"

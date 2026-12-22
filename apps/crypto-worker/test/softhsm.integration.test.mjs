@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { calculateCommitment, verifyOwnerSignature } from "../src/manifest.mjs";
@@ -46,18 +46,17 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
     assert.equal(Object.hasOwn(queuedManifest, "mainNumbers"), false);
     assert.equal(Object.hasOwn(queuedManifest, "specialNumber"), false);
 
+    const workerEnv = {
+      ...env,
+      SOFTHSM2_CONF: join(confDir, "softhsm2.conf"),
+      OWNER_PUBLIC_KEY_FILE: join(keysDir, "test-owner-public.asc"),
+      OWNER_PUBLIC_KEY_FINGERPRINT: (await readFile(join(keysDir, "test-owner-public-fingerprint.txt"), "utf8")).trim(),
+      QUEUE_DIR: queueDir,
+      RELEASED_DIR: releasedDir,
+      POLL_INTERVAL_MS: "250"
+    };
     const worker = spawn(process.execPath, ["src/worker.mjs"], {
-      cwd: process.cwd(),
-      env: {
-        ...env,
-        SOFTHSM2_CONF: join(confDir, "softhsm2.conf"),
-        OWNER_PUBLIC_KEY_FILE: join(keysDir, "test-owner-public.asc"),
-        OWNER_PUBLIC_KEY_FINGERPRINT: (await readFile(join(keysDir, "test-owner-public-fingerprint.txt"), "utf8")).trim(),
-        QUEUE_DIR: queueDir,
-        RELEASED_DIR: releasedDir,
-        POLL_INTERVAL_MS: "250"
-      },
-      stdio: "ignore"
+      cwd: process.cwd(), env: workerEnv, stdio: "ignore"
     });
     try {
       const outputPath = join(releasedDir, "10001.json");
@@ -71,8 +70,39 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
       assert.equal(released.signedManifest.round, "10001");
       assert.equal(await verifyOwnerSignature(released.signedManifest, await readFile(join(keysDir, "test-owner-public.asc"), "utf8"), (await readFile(join(keysDir, "test-owner-public-fingerprint.txt"), "utf8")).trim()), true);
       assert.equal(released.commitment, calculateCommitment({ round: released.round, mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, nonce: released.nonce }));
-    } finally {
+      const originalReleasedAt = released.releasedAt;
       worker.kill("SIGTERM");
+      await new Promise((resolvePromise) => worker.once("exit", resolvePromise));
+
+      // Simulate a crash after the release file was committed but before the
+      // queue marker was renamed. A restarted Worker must recover idempotently.
+      await rename(join(queueDir, "10001.json.released"), join(queueDir, "10001.json"));
+      const recoveryWorker = spawn(process.execPath, ["src/worker.mjs"], {
+        cwd: process.cwd(), env: workerEnv, stdio: "ignore"
+      });
+      try {
+        let recovered = false;
+        for (let i = 0; i < 40; i++) {
+          try {
+            await readFile(join(queueDir, "10001.json.released"), "utf8");
+            await assert.rejects(() => readFile(join(queueDir, "10001.json")));
+            recovered = true;
+            break;
+          } catch {}
+          await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));
+        }
+        assert.equal(recovered, true, "Worker did not recover the queue marker for an existing valid release");
+        const recoveredRecord = JSON.parse(await readFile(outputPath, "utf8"));
+        assert.equal(recoveredRecord.releasedAt, originalReleasedAt, "Recovery must not overwrite the original release record");
+      } finally {
+        recoveryWorker.kill("SIGTERM");
+        await new Promise((resolvePromise) => recoveryWorker.once("exit", resolvePromise));
+      }
+    } finally {
+      if (worker.exitCode === null) {
+        worker.kill("SIGTERM");
+        await new Promise((resolvePromise) => worker.once("exit", resolvePromise));
+      }
     }
   } finally {
     await rm(root, { recursive: true, force: true });
