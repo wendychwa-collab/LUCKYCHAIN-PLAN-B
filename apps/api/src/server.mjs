@@ -120,8 +120,10 @@ async function syncCompletedDraws(state) {
   return changed;
 }
 async function readReleased(round) {
+  const normalizedRound = String(round || "");
+  if (!/^\\d{1,32}$/.test(normalizedRound) || BigInt(normalizedRound) <= 0n) throw new Error("Release round identifier is invalid");
   try {
-    const released = JSON.parse(await readFile(join(releasedDir, round + ".json"), "utf8"));
+    const released = JSON.parse(await readFile(join(releasedDir, normalizedRound + ".json"), "utf8"));
     await verifyReleasedRecord(released);
     return released;
   } catch (error) {
