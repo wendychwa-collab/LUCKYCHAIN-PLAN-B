@@ -20,6 +20,7 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
   const port = 43200 + (process.pid % 1000);
   const base = `http://127.0.0.1:${port}`;
   let api;
+  let apiOutput = "";
 
   await Promise.all([mkdir(tokenDir), mkdir(confDir), mkdir(keysDir), mkdir(queueDir), mkdir(releasedDir)]);
   const env = {
@@ -70,22 +71,34 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
         DRAW_ENCRYPTION_PUBLIC_KEY_FILE: join(keysDir, "draw-encryption-public.pem"),
         START_CRYPTO_WORKER: "true"
       },
-      stdio: "ignore"
+      stdio: ["ignore", "pipe", "pipe"]
     });
+    api.stdout.on("data", (chunk) => { apiOutput += chunk.toString(); });
+    api.stderr.on("data", (chunk) => { apiOutput += chunk.toString(); });
 
-    let ready = false;
+    let health = null;
     for (let i = 0; i < 80; i++) {
-      try { const response = await fetch(base + "/health"); if (response.ok) { ready = true; break; } } catch {}
+      try {
+        const response = await fetch(base + "/health");
+        if (response.ok) { health = await response.json(); break; }
+      } catch {}
       await new Promise((resolvePromise) => setTimeout(resolvePromise, 150));
     }
-    assert.equal(ready, true, "API did not start");
+    assert.ok(health, "API did not start. Diagnostics: " + apiOutput);
+
+    for (let i = 0; i < 40 && health.cryptoWorker !== "running"; i++) {
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));
+      const response = await fetch(base + "/health");
+      health = await response.json();
+    }
+    assert.equal(health.cryptoWorker, "running", "Managed Worker did not reach running state. Health: " + JSON.stringify(health) + ". Diagnostics: " + apiOutput);
 
     const submit = await fetch(base + "/api/draws", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer test-owner-token" },
       body: JSON.stringify({ manifest })
     });
-    assert.equal(submit.status, 201);
+    assert.equal(submit.status, 201, "API rejected signed manifest: " + await submit.text() + ". Diagnostics: " + apiOutput);
 
     let completed = null;
     for (let i = 0; i < 100; i++) {
@@ -94,7 +107,7 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
       if (draws[0]?.status === "completed") { completed = draws[0]; break; }
       await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
     }
-    assert.ok(completed, "API did not observe a verified Worker release");
+    assert.ok(completed, "API did not observe a verified Worker release. Diagnostics: " + apiOutput);
     assert.deepEqual(completed.mainNumbers, [3, 8, 16, 22, 31, 45]);
     assert.equal(completed.specialNumber, 19);
 
