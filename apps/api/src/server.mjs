@@ -89,7 +89,12 @@ async function readReleased(round) {
 }
 async function enqueueManifest(manifest) {
   const armored = await ownerPublicKey();
-  await verifyOwnerSignature(manifest, armored, process.env.OWNER_PUBLIC_KEY_FINGERPRINT);
+  try {
+    await verifyOwnerSignature(manifest, armored, process.env.OWNER_PUBLIC_KEY_FINGERPRINT);
+  } catch (error) {
+    error.statusCode = 401;
+    throw error;
+  }
   const metadata = validateEncryptedManifest(manifest);
   const state = await load();
   if (state.draws.some((draw) => draw.round === metadata.round)) throw Object.assign(new Error("该期数已经存在"), { statusCode: 409 });
