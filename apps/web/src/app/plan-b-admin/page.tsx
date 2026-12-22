@@ -104,23 +104,26 @@ export default function PlanBAdminPage() {
       const committed={project:"LUCKYCHAIN-PLAN-B",round:payload.round,mainNumbers:payload.mainNumbers,specialNumber:payload.specialNumber,nonce:payload.nonce};
       const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(canonicalJson(committed))));
       const contentKey=crypto.getRandomValues(new Uint8Array(32));
-      const iv=crypto.getRandomValues(new Uint8Array(12));
-      const aesKey=await crypto.subtle.importKey("raw",contentKey,{name:"AES-GCM"},false,["encrypt"]);
-      const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},aesKey,new TextEncoder().encode(JSON.stringify(payload))));
-      const wrappedKey=new Uint8Array(await crypto.subtle.encrypt({name:"RSA-OAEP"},rsaPublicKey,contentKey));
-      const unsignedManifest={
-        schema:"planb.draw.v1",project:"LUCKYCHAIN-PLAN-B",round:payload.round,releaseAt:date.toISOString(),
-        commitment:{algorithm:"SHA-256",value:bytesToHex(digest)},
-        envelope:{algorithm:"RSA-OAEP-256+A256GCM",wrappedKey:bytesToBase64(wrappedKey),iv:bytesToBase64(iv),tag:bytesToBase64(encrypted.slice(-16)),ciphertext:bytesToBase64(encrypted.slice(0,-16))}
-      };
-      const privateKeyObj=await openpgp.readPrivateKey({armoredKey:privateKey.trim()});
-      const signingKey=privateKeyObj.isDecrypted()?privateKeyObj:await openpgp.decryptKey({privateKey:privateKeyObj,passphrase});
-      const message=await openpgp.createMessage({text:canonicalJson(unsignedManifest)});
-      const armoredSignature=await openpgp.sign({message,signingKeys:signingKey,detached:true,format:"armored"});
-      const manifest={...unsignedManifest,signature:{algorithm:"OpenPGP-detached",armored:armoredSignature}};
-      const response=await fetch(API+"/api/draws",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+adminToken},body:JSON.stringify({manifest})});
-      const data=await response.json();if(!response.ok)throw new Error(data.error||"提交加密开奖计划失败");
-      contentKey.fill(0);
+      try {
+        const iv=crypto.getRandomValues(new Uint8Array(12));
+        const aesKey=await crypto.subtle.importKey("raw",contentKey,{name:"AES-GCM"},false,["encrypt"]);
+        const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},aesKey,new TextEncoder().encode(JSON.stringify(payload))));
+        const wrappedKey=new Uint8Array(await crypto.subtle.encrypt({name:"RSA-OAEP"},rsaPublicKey,contentKey));
+        const unsignedManifest={
+          schema:"planb.draw.v1",project:"LUCKYCHAIN-PLAN-B",round:payload.round,releaseAt:date.toISOString(),
+          commitment:{algorithm:"SHA-256",value:bytesToHex(digest)},
+          envelope:{algorithm:"RSA-OAEP-256+A256GCM",wrappedKey:bytesToBase64(wrappedKey),iv:bytesToBase64(iv),tag:bytesToBase64(encrypted.slice(-16)),ciphertext:bytesToBase64(encrypted.slice(0,-16))}
+        };
+        const privateKeyObj=await openpgp.readPrivateKey({armoredKey:privateKey.trim()});
+        const signingKey=privateKeyObj.isDecrypted()?privateKeyObj:await openpgp.decryptKey({privateKey:privateKeyObj,passphrase});
+        const message=await openpgp.createMessage({text:canonicalJson(unsignedManifest)});
+        const armoredSignature=await openpgp.sign({message,signingKeys:signingKey,detached:true,format:"armored"});
+        const manifest={...unsignedManifest,signature:{algorithm:"OpenPGP-detached",armored:armoredSignature}};
+        const response=await fetch(API+"/api/draws",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+adminToken},body:JSON.stringify({manifest})});
+        const data=await response.json();if(!response.ok)throw new Error(data.error||"提交加密开奖计划失败");
+      } finally {
+        contentKey.fill(0);
+      }
       setStatus("加密开奖计划已送入 SoftHSM Worker 队列。API 未接收明文号码；Worker 将在指定时间解密并验证 OWNER 签名及 commitment。");
       setCiphertext("");setPrivateKey("");setPassphrase("");setDecrypted(false);setRound("");setMain("");setSpecial("");setScheduledAt("");
       await refresh();
