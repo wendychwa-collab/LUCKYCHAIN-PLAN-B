@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile, link, unlink, rename } from "node:fs/promis
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
+import { PROJECT_ID, calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const port = Number(process.env.PORT || 4000);
@@ -77,8 +77,12 @@ async function verifyReleasedRecord(released) {
   await verifyOwnerSignature(released?.signedManifest, armored, fingerprint);
   const signed = released.signedManifest;
   const metadata = validateEncryptedManifest(signed, { requireFuture: false });
+  if (released?.schema !== "planb.released-draw.v1" || released.project !== PROJECT_ID) throw new Error("Released record schema or project identifier is invalid");
   if (String(released.round) !== metadata.round || String(signed.round) !== metadata.round) throw new Error("Released round does not match signed manifest");
+  if (released.scheduledAt !== metadata.releaseAt) throw new Error("Released schedule timestamp does not match signed manifest");
   if (Date.now() < Date.parse(metadata.releaseAt)) throw new Error("Release timestamp has not been reached");
+  const releasedAt = Date.parse(released.releasedAt);
+  if (!Number.isFinite(releasedAt) || releasedAt < Date.parse(metadata.releaseAt)) throw new Error("Released timestamp is invalid or precedes the signed release time");
   const calculated = calculateCommitment({
     round: String(released.round),
     mainNumbers: released.mainNumbers,
