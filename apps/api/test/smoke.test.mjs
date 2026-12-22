@@ -32,7 +32,8 @@ before(async () => {
       OWNER_PUBLIC_KEY_ARMORED: ownerPublicKey,
       OWNER_PUBLIC_KEY_FINGERPRINT: ownerFingerprint,
       PLANB_ADMIN_TOKEN: "planb-test-owner-token-0123456789-abcd",
-      CORS_ORIGIN: "https://preview.example,https://prod.example,http://localhost:3000"
+      CORS_ORIGIN: "https://preview.example,https://prod.example,http://localhost:3000",
+      PLANB_TESTNET_PAYMENT_ADDRESS: "0x1111111111111111111111111111111111111111"
     },
     stdio: "ignore"
   });
@@ -107,6 +108,30 @@ test("health and PGP/brand settings", async () => {
     body: JSON.stringify({ pgpPublicKey: unrelatedKey.publicKey })
   });
   assert.equal(mismatched.status, 400);
+});
+
+test("ticket payment config is testnet-only and rejects BNB mainnet requests", async () => {
+  const configResponse = await fetch(base + "/api/v1/testnet/payments/config");
+  assert.equal(configResponse.status, 200);
+  const config = await configResponse.json();
+  assert.equal(config.chainId, 97);
+  assert.equal(config.currency, "tBNB");
+  assert.equal(config.unitPriceWei, "100000000000000");
+  assert.equal(config.paymentAddress, "0x1111111111111111111111111111111111111111");
+
+  const mainnetAttempt = await fetch(base + "/api/v1/testnet/payments/verify", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      chainId: 56,
+      txHash: "0x" + "a".repeat(64),
+      wallet: "0x2222222222222222222222222222222222222222",
+      mainNumbers: [1, 2, 3, 4, 5, 6],
+      specialNumber: 7
+    })
+  });
+  assert.equal(mainnetAttempt.status, 400);
+  assert.match((await mainnetAttempt.json()).error, /Chain ID 97/);
 });
 
 test("API accepts only OWNER-signed encrypted manifests and queues no plaintext numbers", async () => {
