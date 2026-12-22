@@ -81,7 +81,7 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
 
     const submit = await fetch(base + "/api/draws", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: "Bearer test-owner-token" },
       body: JSON.stringify({ manifest })
     });
     assert.equal(submit.status, 201);
