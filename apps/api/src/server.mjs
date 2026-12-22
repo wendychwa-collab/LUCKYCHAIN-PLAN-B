@@ -54,6 +54,12 @@ function rateLimit(req) {
     : "peer:" + String(req.socket.remoteAddress || "unknown");
   const key = (isWrite ? "write:" : "read:") + identity;
   const now = Date.now();
+  if (rateBuckets.size > 10_000) {
+    for (const [bucketKey, value] of rateBuckets) {
+      if (now - value.startedAt >= RATE_WINDOW_MS) rateBuckets.delete(bucketKey);
+    }
+    if (rateBuckets.size > 12_000) rateBuckets.clear();
+  }
   let bucket = rateBuckets.get(key);
   if (!bucket || now - bucket.startedAt >= RATE_WINDOW_MS) {
     bucket = { startedAt: now, count: 0 };
