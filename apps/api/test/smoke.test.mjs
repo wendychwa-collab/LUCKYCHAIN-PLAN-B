@@ -145,3 +145,12 @@ test("API rejects plaintext draw submissions and invalid OWNER signatures", asyn
   });
   assert.equal(invalid.status, 401);
 });
+
+test("API enforces the request body size limit in bytes", async () => {
+  const oversized = await fetch(base + "/api/draws", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: "x".repeat(1024 * 1024 + 1)
+  });
+  assert.equal(oversized.status, 413);
+});
