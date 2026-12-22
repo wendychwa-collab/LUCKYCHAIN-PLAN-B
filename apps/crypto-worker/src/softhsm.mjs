@@ -52,7 +52,7 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }
           // CKZ_DATA_SPECIFIED is defined by PKCS#11 as 0x00000001.
           // pkcs11js does not export this constant, so use the specification value.
           source: 0x00000001,
-          sourceData: null
+          sourceData: Buffer.alloc(0)
         }
       };
       pkcs11.C_DecryptInit(session, mechanism, privateKey);
