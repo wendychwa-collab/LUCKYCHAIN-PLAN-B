@@ -52,11 +52,19 @@ export function createSoftHsmDecryptor({ modulePath, pin, keyLabel, tokenLabel }
           // CKZ_DATA_SPECIFIED is defined by PKCS#11 as 0x00000001.
           // pkcs11js does not export this constant, so use the specification value.
           source: 0x00000001,
-          sourceData: Buffer.alloc(0)
+          sourceData: null
         }
       };
-      pkcs11.C_DecryptInit(session, mechanism, privateKey);
-      return pkcs11.C_Decrypt(session, Buffer.from(wrappedKey, "base64"), Buffer.alloc(4096));
+      try {
+        pkcs11.C_DecryptInit(session, mechanism, privateKey);
+      } catch (error) {
+        throw new Error("PKCS#11 C_DecryptInit failed (" + (error.method || "unknown method") + ", code " + (error.code ?? "unknown") + "): " + error.message, { cause: error });
+      }
+      try {
+        return pkcs11.C_Decrypt(session, Buffer.from(wrappedKey, "base64"), Buffer.alloc(4096));
+      } catch (error) {
+        throw new Error("PKCS#11 C_Decrypt failed (" + (error.method || "unknown method") + ", code " + (error.code ?? "unknown") + "): " + error.message, { cause: error });
+      }
     },
     close
   };
