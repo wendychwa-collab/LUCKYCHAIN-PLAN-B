@@ -98,7 +98,7 @@ export default function PlanBAdminPage() {
       const publicResponse=await fetch(API+"/api/crypto/public-key",{cache:"no-store"});
       const publicData=await publicResponse.json();
       if(!publicResponse.ok||!publicData.publicKey)throw new Error(publicData.error||"后台尚未配置 SoftHSM 对应的加密公钥。");
-      const rsaPublicKey=await crypto.subtle.importKey("spki",pemToBytes(publicData.publicKey),{name:"RSA-OAEP",hash:"SHA-256"},false,["encrypt"]);
+      const rsaPublicKey=await crypto.subtle.importKey("spki",pemToBytes(publicData.publicKey).buffer as ArrayBuffer,{name:"RSA-OAEP",hash:"SHA-256"},false,["encrypt"]);
       const payload={round:String(round),mainNumbers:numbers,specialNumber,nonce:bytesToHex(crypto.getRandomValues(new Uint8Array(32)))};
       const committed={project:"LUCKYCHAIN-PLAN-B",round:payload.round,mainNumbers:payload.mainNumbers,specialNumber:payload.specialNumber,nonce:payload.nonce};
       const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(canonicalJson(committed))));
