@@ -56,6 +56,9 @@ jobs:
       - name: Run Worker unit tests
         run: npm test -w @luckychain/plan-b-crypto-worker
 
+      - name: Run API to SoftHSM end-to-end test
+        run: npm run test:softhsm -w @luckychain/plan-b-api
+
       - name: Run real SoftHSM integration test
         working-directory: apps/crypto-worker
         run: npm run test:softhsm
