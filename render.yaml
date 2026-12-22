@@ -1,20 +1,16 @@
-# PLAN B isolated staging deployment.
-# API and crypto Worker intentionally run in one container because they share
-# the queue/release filesystem. This uses SoftHSM2 only for staging validation.
+# Zero-cost PLAN B test deployment. Free Render web services have ephemeral
+# filesystems; SoftHSM2 token and test state are disposable across sleep/restart/redeploy.
+# API and crypto Worker run in one container because they share local files.
 services:
   - type: web
     name: luckychain-plan-b-api-staging
     runtime: docker
-    plan: starter
+    plan: free
     region: singapore
     dockerfilePath: ./Dockerfile.planb
     dockerContext: .
     healthCheckPath: /health
     autoDeployTrigger: checksPass
-    disk:
-      name: planb-persistent-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
