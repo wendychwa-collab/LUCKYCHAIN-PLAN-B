@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { mkdir, readFile, writeFile, link, unlink, rename } from "node:fs/promises";
+import { mkdir, readFile, writeFile, link, unlink, rename, appendFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual, createHash } from "node:crypto";
 import * as openpgp from "openpgp";
 import { PROJECT_ID, calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
 
@@ -12,6 +12,11 @@ const port = Number(process.env.PORT || 4000);
 const dataFile = resolve(repoRoot, process.env.PLANB_DATA_FILE || "./data/plan-b.json");
 const queueDir = resolve(repoRoot, process.env.QUEUE_DIR || "./data/queue");
 const releasedDir = resolve(repoRoot, process.env.RELEASED_DIR || "./data/released");
+const auditFile = resolve(repoRoot, process.env.AUDIT_LOG_FILE || "./data/audit.ndjson");
+const rateBuckets = new Map();
+const RATE_WINDOW_MS = Math.max(10_000, Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000));
+const READ_RATE_MAX = Math.max(30, Number(process.env.READ_RATE_MAX || 300));
+const WRITE_RATE_MAX = Math.max(3, Number(process.env.WRITE_RATE_MAX || 10));
 const publicKeyFile = process.env.OWNER_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.OWNER_PUBLIC_KEY_FILE) : "";
 const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE) : "";
 const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [] };
@@ -40,6 +45,51 @@ async function save(state) {
   await writeFile(temp, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600, flag: "wx" });
   try { await rename(temp, dataFile); } finally { await unlink(temp).catch(() => {}); }
 }
+function rateLimit(req) {
+  if (req.url === "/health") return null;
+  const isWrite = ["POST", "PUT", "PATCH", "DELETE"].includes(req.method || "");
+  const authorization = String(req.headers.authorization || "");
+  const identity = isWrite && authorization
+    ? "admin:" + createHash("sha256").update(authorization).digest("hex")
+    : "peer:" + String(req.socket.remoteAddress || "unknown");
+  const key = (isWrite ? "write:" : "read:") + identity;
+  const now = Date.now();
+  let bucket = rateBuckets.get(key);
+  if (!bucket || now - bucket.startedAt >= RATE_WINDOW_MS) {
+    bucket = { startedAt: now, count: 0 };
+    rateBuckets.set(key, bucket);
+  }
+  bucket.count += 1;
+  const limit = isWrite ? WRITE_RATE_MAX : READ_RATE_MAX;
+  if (bucket.count <= limit) return null;
+  return Math.max(1, Math.ceil((RATE_WINDOW_MS - (now - bucket.startedAt)) / 1000));
+}
+
+function auditWrite(req, res, requestId) {
+  if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method || "")) return;
+  const authorization = String(req.headers.authorization || "");
+  const tokenFingerprint = authorization.startsWith("Bearer ")
+    ? createHash("sha256").update(authorization.slice(7)).digest("hex")
+    : null;
+  const remoteAddressHash = createHash("sha256")
+    .update(String(req.socket.remoteAddress || "unknown"))
+    .digest("hex");
+  res.once("finish", () => {
+    const entry = {
+      timestamp: new Date().toISOString(),
+      requestId,
+      method: req.method,
+      path: String(req.url || "").split("?")[0],
+      status: res.statusCode,
+      actor: tokenFingerprint ? "bearer-token" : "anonymous",
+      tokenFingerprint,
+      remoteAddressHash
+    };
+    appendFile(auditFile, JSON.stringify(entry) + "\n", { encoding: "utf8", mode: 0o600 })
+      .catch((error) => console.error("PLAN B audit append failed:", error?.code || "unknown"));
+  });
+}
+
 function send(res, status, data) {
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
@@ -172,7 +222,15 @@ async function enqueueManifest(manifest) {
 }
 
 const server = createServer(async (req, res) => {
+  const requestId = randomUUID();
+  res.setHeader("x-request-id", requestId);
+  auditWrite(req, res, requestId);
   try {
+    const retryAfter = rateLimit(req);
+    if (retryAfter !== null) {
+      res.setHeader("retry-after", String(retryAfter));
+      return send(res, 429, { error: "Rate limit exceeded", requestId });
+    }
     if (req.method === "OPTIONS") return send(res, 204, {});
     const url = new URL(req.url || "/", "http://localhost");
     if (req.method === "GET" && url.pathname === "/health") {
