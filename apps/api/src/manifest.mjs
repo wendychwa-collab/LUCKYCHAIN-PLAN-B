@@ -47,12 +47,12 @@ export async function verifyOwnerSignature(manifest, publicKeyArmored, expectedF
   return true;
 }
 
-export function validateEncryptedManifest(manifest) {
+export function validateEncryptedManifest(manifest, { requireFuture = true } = {}) {
   if (!manifest || typeof manifest !== "object") throw new Error("Manifest must be an object");
   const round = String(manifest.round || "");
   if (!/^\d{1,32}$/.test(round) || BigInt(round) <= 0n) throw new Error("Signed round identifier is invalid");
   const releaseAt = Date.parse(manifest.releaseAt);
-  if (!Number.isFinite(releaseAt) || releaseAt <= Date.now()) throw new Error("Signed releaseAt must be a future timestamp");
+  if (!Number.isFinite(releaseAt) || (requireFuture && releaseAt <= Date.now())) throw new Error(requireFuture ? "Signed releaseAt must be a future timestamp" : "Signed releaseAt timestamp is invalid");
   if (manifest.commitment?.algorithm !== "SHA-256" || !/^[a-f0-9]{64}$/i.test(manifest.commitment.value || "")) {
     throw new Error("Draw commitment is invalid");
   }
