@@ -1,53 +1,43 @@
-# PLAN B API + SoftHSM test setup
+# PLAN B API configuration
 
-This integration is intended for an isolated test service. Do not expose it publicly or use production draw keys until the security review is complete.
+The API and managed crypto Worker must run in the **same service/container** because they share local queue and release directories. Use one instance with persistent storage for this test implementation.
 
-## Required process layout
+## Required environment
 
-Run the API and its managed crypto worker in the **same service/container**. They share the queue and release directories on the local filesystem. Do not split them across separate hosts unless a durable shared queue/storage adapter is implemented.
-
-Set:
-
-- `START_CRYPTO_WORKER=true`
-- `PLANB_ADMIN_TOKEN`: long random owner-only API token (at least 32 random bytes)
-- `OWNER_PUBLIC_KEY_FILE`: path to the OWNER OpenPGP public key
-- `OWNER_PUBLIC_KEY_FINGERPRINT`: exact pinned fingerprint for that key
-- `DRAW_ENCRYPTION_PUBLIC_KEY_FILE`: path to the RSA public key exported from the SoftHSM token
-- `PKCS11_MODULE`: SoftHSM PKCS#11 library path (commonly `/usr/lib/softhsm/libsofthsm2.so`)
-- `SOFTHSM2_CONF`: SoftHSM configuration file path
-- `SOFTHSM_PIN`: token user PIN
-- `PKCS11_TOKEN_LABEL`: exact token label
-- `PKCS11_KEY_LABEL`: exact private-key label
+- `PORT` (default `4000`)
 - `CORS_ORIGIN`: exact website origin, including scheme and port
-
-Optional path overrides:
-
-- `QUEUE_DIR` (default `./data/queue`)
-- `RELEASED_DIR` (default `./data/released`)
+- `PLANB_ADMIN_TOKEN`: at least 32 random bytes; the API rejects shorter values
+- `START_CRYPTO_WORKER=true`
 - `PLANB_DATA_FILE` (default `./data/plan-b.json`)
+- `QUEUE_DIR` and `RELEASED_DIR`
+- `OWNER_PUBLIC_KEY_FILE` and `OWNER_PUBLIC_KEY_FINGERPRINT`
+- `DRAW_ENCRYPTION_PUBLIC_KEY_FILE`
+- `PKCS11_MODULE`, `SOFTHSM2_CONF`, `SOFTHSM_PIN`
+- `PKCS11_TOKEN_LABEL` and `PKCS11_KEY_LABEL`
 
-The OWNER public key must match the private PGP key entered in the browser console. The RSA public key must be the public half of the non-extractable RSA keypair generated inside the configured SoftHSM token.
+Use `apps/api/.env.example` as the complete variable template. Never commit real tokens, PINs, private keys, token files, or draw data.
 
-## Test commands
+## API behavior
+
+- Public reads: `GET /health`, `GET /api/settings`, `GET /api/draws`, `GET /api/draws/next`, and `GET /api/crypto/public-key`.
+- Administrative writes require `Authorization: Bearer <PLANB_ADMIN_TOKEN>`.
+- `POST /api/draws` accepts only an OWNER-signed encrypted manifest; plaintext draw submissions are rejected.
+- Completion is derived from a Worker release record that the API independently verifies. The optional admin completion endpoint also refuses to mark a draw complete until that verification succeeds.
+- Request bodies are limited to 1 MiB.
+- The API reports the Worker as running only after the Worker confirms that its SoftHSM token session is open.
+
+## Validation
 
 From the repository root:
 
 ```bash
 npm install
 npm test -w @luckychain/plan-b-api
-npm test -w @luckychain/plan-b-crypto-worker
 npm run test:softhsm -w @luckychain/plan-b-api
-cd apps/crypto-worker
-npm run test:softhsm
-```
+``
 
-The API end-to-end test provisions a disposable SoftHSM token, signs/encrypts a test draw, starts the API-managed worker, and waits for the API to verify the released result.
+## Limitations before production
 
-## Important limitations
+SoftHSM2 is software emulation, not a physical HSM. The current API uses file-backed state and queue storage and is designed for a single instance. The Worker has bounded retry backoff and can recover the queue marker if a process stops after writing a release file, but there is not yet a distributed lock, durable transactional queue, production identity/session system, rate limiting, full audit retention, automated process supervisor, or reviewed disaster-recovery process.
 
-- SoftHSM2 is a software token, not a physical HSM.
-- The API uses local JSON state and requires a single instance plus persistent storage for meaningful testing.
-- The API token is a basic test gate, not a complete production identity/session system.
-- A persistent disk and backups are required; ephemeral container storage loses queued and released records.
-- The worker currently has no distributed lock or automatic crash-restart supervisor. Keep one API/worker instance during this test.
-- Public deployment still needs a full authorization model, rate limiting, audit trails, durable transactional storage, operational monitoring, and a reviewed recovery procedure.
+Do not expose this test service publicly or use production OWNER keys until the full security and operational review is complete.
