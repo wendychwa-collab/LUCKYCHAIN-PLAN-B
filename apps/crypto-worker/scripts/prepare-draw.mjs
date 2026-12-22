@@ -43,7 +43,13 @@ const unsignedManifest = {
   }
 };
 const privateKeyArmored = await readFile(resolve(ownerPrivateKeyPath), "utf8");
-const privateKey = await openpgp.readPrivateKey({ armoredKey: privateKeyArmored });
+const parsedPrivateKey = await openpgp.readPrivateKey({ armoredKey: privateKeyArmored });
+const privateKey = parsedPrivateKey.isDecrypted()
+  ? parsedPrivateKey
+  : await openpgp.decryptKey({
+      privateKey: parsedPrivateKey,
+      passphrase: process.env.OWNER_PRIVATE_KEY_PASSPHRASE || ""
+    });
 const message = await openpgp.createMessage({ text: canonicalJson(unsignedManifest) });
 const armoredSignature = await openpgp.sign({ message, signingKeys: privateKey, detached: true, format: "armored" });
 const manifest = { ...unsignedManifest, signature: { algorithm: "OpenPGP-detached", armored: armoredSignature } };
