@@ -9,7 +9,6 @@ import "./play.css";
 
 const range = Array.from({ length: 49 }, (_, i) => i + 1);
 type PrizePool = { poolDate: string; snapshot: null | { amount: string; currency_code: string; created_at: string; source_note: string }; verifiedOnChain: boolean };
-type WalletMe = { authenticated: boolean; wallet: string; username?: string | null; avatar?: string; csrfToken: string | null };
 type PaymentConfig = { chainId: number; currency: "tBNB"; unitPriceWei: string; paymentAddress: string };
 type SelectionMode = "main" | "special";
 const elementClass: Record<ElementName,string> = { 木:"wood",火:"fire",土:"earth",金:"metal",水:"water" };
