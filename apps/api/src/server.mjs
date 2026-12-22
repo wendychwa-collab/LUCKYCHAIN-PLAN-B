@@ -17,6 +17,13 @@ const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? re
 const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [] };
 let cryptoWorker;
 let cryptoWorkerStatus = "disabled";
+let mutationQueue = Promise.resolve();
+
+function withMutationLock(task) {
+  const result = mutationQueue.then(task, task);
+  mutationQueue = result.catch(() => {});
+  return result;
+}
 
 async function load() {
   try {
@@ -179,38 +186,47 @@ const server = createServer(async (req, res) => {
       if (!encryptionPublicKeyFile) return send(res, 503, { error: "Draw encryption public key is not configured" });
       return send(res, 200, { publicKey: await readFile(encryptionPublicKeyFile, "utf8"), algorithm: "RSA-OAEP-256+A256GCM" });
     }
-    const state = await load();
-    if (req.method === "GET" && url.pathname === "/api/settings") return send(res, 200, state.settings);
+    if (req.method === "GET" && url.pathname === "/api/settings") {
+      const state = await load();
+      return send(res, 200, state.settings);
+    }
     if (req.method === "PUT" && url.pathname === "/api/settings") {
       const authError = adminAuthError(req);
       if (authError) return send(res, authError.status, { error: authError.error });
       const input = await body(req);
-      const brandName = input.brandName === undefined ? state.settings.brandName : String(input.brandName).trim();
-      const pgpPublicKey = input.pgpPublicKey === undefined ? state.settings.pgpPublicKey : String(input.pgpPublicKey);
-      const drawTime = input.drawTime === undefined ? state.settings.drawTime : String(input.drawTime);
-      if (!brandName || brandName.length > 48) return send(res, 400, { error: "品牌名称必须为 1–48 个字符" });
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(drawTime)) return send(res, 400, { error: "开奖时间格式必须为 HH:mm" });
-      if (pgpPublicKey.length > 30000) return send(res, 400, { error: "PGP 公钥内容过长" });
-      if (pgpPublicKey) {
-        try {
-          const [submittedKey, pinnedKeyArmored] = await Promise.all([
-            openpgp.readKey({ armoredKey: pgpPublicKey }),
-            ownerPublicKey()
-          ]);
-          const pinnedKey = await openpgp.readKey({ armoredKey: pinnedKeyArmored });
-          if (submittedKey.getFingerprint().toUpperCase() !== pinnedKey.getFingerprint().toUpperCase()) {
-            return send(res, 400, { error: "保存的 PGP 公钥必须与服务器固定的 OWNER 公钥指纹一致" });
+      return await withMutationLock(async () => {
+        const state = await load();
+        const brandName = input.brandName === undefined ? state.settings.brandName : String(input.brandName).trim();
+        const pgpPublicKey = input.pgpPublicKey === undefined ? state.settings.pgpPublicKey : String(input.pgpPublicKey);
+        const drawTime = input.drawTime === undefined ? state.settings.drawTime : String(input.drawTime);
+        if (!brandName || brandName.length > 48) return send(res, 400, { error: "品牌名称必须为 1–48 个字符" });
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(drawTime)) return send(res, 400, { error: "开奖时间格式必须为 HH:mm" });
+        if (pgpPublicKey.length > 30000) return send(res, 400, { error: "PGP 公钥内容过长" });
+        if (pgpPublicKey) {
+          try {
+            const [submittedKey, pinnedKeyArmored] = await Promise.all([
+              openpgp.readKey({ armoredKey: pgpPublicKey }),
+              ownerPublicKey()
+            ]);
+            const pinnedKey = await openpgp.readKey({ armoredKey: pinnedKeyArmored });
+            if (submittedKey.getFingerprint().toUpperCase() !== pinnedKey.getFingerprint().toUpperCase()) {
+              return send(res, 400, { error: "保存的 PGP 公钥必须与服务器固定的 OWNER 公钥指纹一致" });
+            }
+          } catch {
+            return send(res, 400, { error: "PGP 公钥格式无效或无法与服务器固定的 OWNER 公钥匹配" });
           }
-        } catch {
-          return send(res, 400, { error: "PGP 公钥格式无效或无法与服务器固定的 OWNER 公钥匹配" });
         }
-      }
-      state.settings = { ...state.settings, brandName, pgpPublicKey, drawTime, timezone: "Asia/Shanghai" };
-      await save(state);
-      return send(res, 200, state.settings);
+        state.settings = { ...state.settings, brandName, pgpPublicKey, drawTime, timezone: "Asia/Shanghai" };
+        await save(state);
+        return send(res, 200, state.settings);
+      });
     }
     if (req.method === "GET" && url.pathname === "/api/draws") {
-      await syncCompletedDraws(state);
+      const state = await withMutationLock(async () => {
+        const current = await load();
+        await syncCompletedDraws(current);
+        return current;
+      });
       const draws = [];
       for (const item of state.draws) {
         const released = await readReleased(item.round);
@@ -219,7 +235,11 @@ const server = createServer(async (req, res) => {
       return send(res, 200, draws);
     }
     if (req.method === "GET" && url.pathname === "/api/draws/next") {
-      await syncCompletedDraws(state);
+      const state = await withMutationLock(async () => {
+        const current = await load();
+        await syncCompletedDraws(current);
+        return current;
+      });
       const next = state.draws.filter((d) => d.status === "scheduled").sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0] || null;
       return send(res, 200, next);
     }
@@ -228,21 +248,24 @@ const server = createServer(async (req, res) => {
       if (authError) return send(res, authError.status, { error: authError.error });
       const input = await body(req);
       if (!input.manifest) return send(res, 400, { error: "必须提交 OWNER 签名的加密 manifest；API 不再接收明文开奖号码" });
-      const draw = await enqueueManifest(input.manifest);
+      const draw = await withMutationLock(() => enqueueManifest(input.manifest));
       return send(res, 201, draw);
     }
     if (req.method === "POST" && url.pathname.startsWith("/api/draws/") && url.pathname.endsWith("/complete")) {
       const authError = adminAuthError(req);
       if (authError) return send(res, authError.status, { error: authError.error });
       const round = decodeURIComponent(url.pathname.split("/")[3] || "");
-      const draw = state.draws.find((item) => item.round === round);
-      if (!draw) return send(res, 404, { error: "找不到该期数" });
-      const released = await readReleased(round);
-      if (!released) return send(res, 409, { error: "Worker 尚未释放经过签名及 commitment 验证的开奖结果" });
-      draw.status = "completed";
-      draw.completedAt = released.releasedAt;
-      await save(state);
-      return send(res, 200, { ...draw, mainNumbers: released.mainNumbers, specialNumber: released.specialNumber });
+      return await withMutationLock(async () => {
+        const state = await load();
+        const draw = state.draws.find((item) => item.round === round);
+        if (!draw) return send(res, 404, { error: "找不到该期数" });
+        const released = await readReleased(round);
+        if (!released) return send(res, 409, { error: "Worker 尚未释放经过签名及 commitment 验证的开奖结果" });
+        draw.status = "completed";
+        draw.completedAt = released.releasedAt;
+        await save(state);
+        return send(res, 200, { ...draw, mainNumbers: released.mainNumbers, specialNumber: released.specialNumber });
+      });
     }
     return send(res, 404, { error: "Not found" });
   } catch (error) {
