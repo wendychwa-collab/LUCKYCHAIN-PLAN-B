@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile, link, unlink, rename } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
 import { calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -14,6 +15,7 @@ const publicKeyFile = process.env.OWNER_PUBLIC_KEY_FILE ? resolve(repoRoot, proc
 const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE) : "";
 const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [] };
 let cryptoWorker;
+let cryptoWorkerStatus = "disabled";
 
 async function load() {
   try {
@@ -26,9 +28,9 @@ async function load() {
 }
 async function save(state) {
   await mkdir(dirname(dataFile), { recursive: true });
-  const temp = dataFile + ".tmp-" + process.pid;
-  await writeFile(temp, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600 });
-  await rename(temp, dataFile);
+  const temp = dataFile + ".tmp-" + randomUUID();
+  await writeFile(temp, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600, flag: "wx" });
+  try { await rename(temp, dataFile); } finally { await unlink(temp).catch(() => {}); }
 }
 function send(res, status, data) {
   res.writeHead(status, {
@@ -132,7 +134,12 @@ async function enqueueManifest(manifest) {
     createdAt: new Date().toISOString()
   };
   state.draws.unshift(draw);
-  await save(state);
+  try {
+    await save(state);
+  } catch (error) {
+    await unlink(target).catch(() => {});
+    throw error;
+  }
   return draw;
 }
 
@@ -145,7 +152,7 @@ const server = createServer(async (req, res) => {
         ok: true,
         service: "luckychain-plan-b-api",
         mode: "signed-encrypted-draws",
-        cryptoWorker: process.env.START_CRYPTO_WORKER === "true" ? "managed-child-process" : "external-or-disabled",
+        cryptoWorker: cryptoWorkerStatus,
         version: "0.3.0"
       });
     }
@@ -207,6 +214,7 @@ const server = createServer(async (req, res) => {
 server.listen(port, "0.0.0.0", () => {
   console.log(`PLAN B API listening on :${port}`);
   if (process.env.START_CRYPTO_WORKER === "true") {
+    cryptoWorkerStatus = "starting";
     const workerPath = resolve(repoRoot, "apps/crypto-worker/src/worker.mjs");
     cryptoWorker = spawn(process.execPath, [workerPath], {
       cwd: repoRoot,
@@ -218,8 +226,9 @@ server.listen(port, "0.0.0.0", () => {
       },
       stdio: "inherit"
     });
-    cryptoWorker.on("error", (error) => console.error("Crypto worker failed to start:", error));
-    cryptoWorker.on("exit", (code, signal) => console.error("Crypto worker exited:", { code, signal }));
+    cryptoWorker.on("spawn", () => { cryptoWorkerStatus = "running"; });
+    cryptoWorker.on("error", (error) => { cryptoWorkerStatus = "error"; console.error("Crypto worker failed to start:", error); });
+    cryptoWorker.on("exit", (code, signal) => { cryptoWorkerStatus = "stopped"; console.error("Crypto worker exited:", { code, signal }); });
   }
 });
 
