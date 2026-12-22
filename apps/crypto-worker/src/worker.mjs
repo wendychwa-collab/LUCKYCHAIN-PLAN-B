@@ -18,7 +18,7 @@ const worker = createSoftHsmDecryptor({
 async function processManifest(file) {
   const source = await readFile(join(queueDir, file), "utf8");
   const manifest = JSON.parse(source);
-  const ownerPublicKey = await readFile(ownerPublicKeyFile, "utf8");
+  const ownerPublicKey = process.env.OWNER_PUBLIC_KEY_ARMORED || await readFile(ownerPublicKeyFile, "utf8");
   await verifyOwnerSignature(manifest, ownerPublicKey, process.env.OWNER_PUBLIC_KEY_FINGERPRINT);
   const round = String(manifest.round || "");
   if (!/^\d{1,32}$/.test(round) || BigInt(round) <= 0n) throw new Error("Signed round identifier is invalid");
@@ -75,3 +75,6 @@ async function tick() {
 console.log("PLAN B isolated crypto worker started; it processes signed manifests only after releaseAt.");
 await tick();
 setInterval(() => { void tick().catch((error) => console.error("Worker tick failed:", error.message)); }, pollMs);
+
+process.on("SIGTERM", () => { worker.close(); process.exit(0); });
+process.on("SIGINT", () => { worker.close(); process.exit(0); });
