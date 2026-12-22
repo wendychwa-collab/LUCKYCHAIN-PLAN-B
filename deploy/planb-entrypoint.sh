@@ -16,6 +16,9 @@ export PKCS11_KEY_LABEL="${PKCS11_KEY_LABEL:-planb-draw-decrypt}"
 export PKCS11_KEY_ID="${PKCS11_KEY_ID:-01}"
 export SOFTHSM_PIN="${SOFTHSM_PIN:?SOFTHSM_PIN must be configured as a Render secret}"
 export SOFTHSM_SO_PIN="${SOFTHSM_SO_PIN:?SOFTHSM_SO_PIN must be configured as a Render secret}"
+: "${OWNER_PUBLIC_KEY_ARMORED:?OWNER_PUBLIC_KEY_ARMORED must contain the OWNER public key}"
+: "${OWNER_PUBLIC_KEY_FINGERPRINT:?OWNER_PUBLIC_KEY_FINGERPRINT must be configured}"
+: "${CORS_ORIGIN:?CORS_ORIGIN must be set to the exact website origin}"
 
 if [[ -n "${OWNER_PUBLIC_KEY_ARMORED:-}" ]]; then
   printf '%s\n' "$OWNER_PUBLIC_KEY_ARMORED" > "$KEYS_DIR/owner-public.asc"
@@ -37,6 +40,7 @@ export DRAW_ENCRYPTION_PUBLIC_KEY_FILE="$KEYS_DIR/draw-encryption-public.pem"
 export PLANB_DATA_FILE="$DATA_DIR/plan-b.json"
 export QUEUE_DIR="$DATA_DIR/queue"
 export RELEASED_DIR="$DATA_DIR/released"
+export AUDIT_LOG_FILE="$DATA_DIR/audit.ndjson"
 export START_CRYPTO_WORKER=true
 export PORT="${PORT:-4000}"
 
