@@ -1,0 +1,44 @@
+# PLAN B isolated staging deployment.
+# API and crypto Worker intentionally run in one container because they share
+# the queue/release filesystem. This uses SoftHSM2 only for staging validation.
+services:
+  - type: web
+    name: luckychain-plan-b-api-staging
+    runtime: docker
+    plan: starter
+    region: singapore
+    dockerfilePath: ./Dockerfile.planb
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    disk:
+      name: planb-persistent-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PLANB_PERSISTENT_DIR
+        value: /var/data
+      - key: START_CRYPTO_WORKER
+        value: "true"
+      - key: PLANB_ADMIN_TOKEN
+        generateValue: true
+      - key: SOFTHSM_PIN
+        sync: false
+      - key: SOFTHSM_SO_PIN
+        sync: false
+      - key: OWNER_PUBLIC_KEY_ARMORED
+        sync: false
+      - key: OWNER_PUBLIC_KEY_FINGERPRINT
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: PKCS11_TOKEN_LABEL
+        value: planb-staging
+      - key: PKCS11_KEY_LABEL
+        value: planb-draw-decrypt
+      - key: PKCS11_KEY_ID
+        value: "01"
+      - key: PKCS11_MODULE
+        value: /usr/lib/softhsm/libsofthsm2.so
