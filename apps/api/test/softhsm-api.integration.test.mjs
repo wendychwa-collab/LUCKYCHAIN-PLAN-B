@@ -114,6 +114,13 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     const confirm = await fetch(base + "/api/draws/20261229/complete", { method: "POST", headers: { authorization: "Bearer planb-test-owner-token-0123456789-abcd" } });
     assert.equal(confirm.status, 200);
     assert.equal((await confirm.json()).status, "completed");
+
+    const releasedPath = join(releasedDir, "20261229.json");
+    const releasedRecord = JSON.parse(await readFile(releasedPath, "utf8"));
+    releasedRecord.scheduledAt = new Date(Date.now() + 60_000).toISOString();
+    await writeFile(releasedPath, JSON.stringify(releasedRecord, null, 2));
+    const tamperedRead = await fetch(base + "/api/draws");
+    assert.equal(tamperedRead.status, 500, "API must reject release metadata that differs from the signed manifest");
   } finally {
     api?.kill("SIGTERM");
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
