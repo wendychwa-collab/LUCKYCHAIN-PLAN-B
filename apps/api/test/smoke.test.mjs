@@ -31,7 +31,7 @@ before(async () => {
       RELEASED_DIR: releasedDir,
       OWNER_PUBLIC_KEY_ARMORED: ownerPublicKey,
       OWNER_PUBLIC_KEY_FINGERPRINT: ownerFingerprint,
-      PLANB_ADMIN_TOKEN: "test-owner-token"
+      PLANB_ADMIN_TOKEN: "planb-test-owner-token-0123456789-abcd"
     },
     stdio: "ignore"
   });
