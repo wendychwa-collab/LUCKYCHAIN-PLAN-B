@@ -87,6 +87,14 @@ test("health and PGP/brand settings", async () => {
   assert.equal(settings.brandName, "PLAN B DEMO");
   assert.equal(settings.pgpPublicKey, ownerPublicKey);
   assert.equal(settings.drawTime, "20:30");
+
+  const unrelatedKey = await generateKey({ type: "ecc", curve: "ed25519", userIDs: [{ name: "UNRELATED TEST KEY" }], format: "armored" });
+  const mismatched = await fetch(base + "/api/settings", {
+    method: "PUT",
+    headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: JSON.stringify({ pgpPublicKey: unrelatedKey.publicKey })
+  });
+  assert.equal(mismatched.status, 400);
 });
 
 test("API accepts only OWNER-signed encrypted manifests and queues no plaintext numbers", async () => {
