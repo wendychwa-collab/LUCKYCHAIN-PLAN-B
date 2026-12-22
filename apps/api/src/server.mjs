@@ -45,9 +45,11 @@ function send(res, status, data) {
 }
 async function body(req) {
   let raw = "";
+  let size = 0;
   for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 1024 * 1024) throw Object.assign(new Error("Request body exceeds 1 MB"), { statusCode: 413 });
     raw += chunk;
-    if (raw.length > 1024 * 1024) throw Object.assign(new Error("Request body exceeds 1 MB"), { statusCode: 413 });
   }
   try { return raw ? JSON.parse(raw) : {}; }
   catch { throw Object.assign(new Error("Request body must be valid JSON"), { statusCode: 400 }); }
