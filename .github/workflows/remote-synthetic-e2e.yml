@@ -53,7 +53,7 @@ jobs:
           else
             ROUND="$(date -u +%Y%m%d%H%M%S)${GITHUB_RUN_ID}"
           fi
-          node -e 'const r=process.argv[1]; if(!/^\\d{1,32}$/.test(r) || BigInt(r)<=0n) process.exit(1)' "$ROUND"
+          node -e 'const r=process.argv[1]; if(!/^\d{1,32}$/.test(r) || BigInt(r)<=0n) process.exit(1)' "$ROUND"
 
           curl --fail --silent --show-error "$PLANB_API_URL/api/crypto/public-key" -o "$WORK_DIR/crypto-public-key.json"
           jq -er '.publicKey' "$WORK_DIR/crypto-public-key.json" > "$WORK_DIR/draw-encryption-public.pem"
