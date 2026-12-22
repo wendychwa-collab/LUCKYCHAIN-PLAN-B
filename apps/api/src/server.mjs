@@ -175,6 +175,8 @@ const server = createServer(async (req, res) => {
     const state = await load();
     if (req.method === "GET" && url.pathname === "/api/settings") return send(res, 200, state.settings);
     if (req.method === "PUT" && url.pathname === "/api/settings") {
+      const authError = adminAuthError(req);
+      if (authError) return send(res, authError.status, { error: authError.error });
       const input = await body(req);
       const brandName = input.brandName === undefined ? state.settings.brandName : String(input.brandName).trim();
       const pgpPublicKey = input.pgpPublicKey === undefined ? state.settings.pgpPublicKey : String(input.pgpPublicKey);
@@ -201,12 +203,16 @@ const server = createServer(async (req, res) => {
       return send(res, 200, next);
     }
     if (req.method === "POST" && url.pathname === "/api/draws") {
+      const authError = adminAuthError(req);
+      if (authError) return send(res, authError.status, { error: authError.error });
       const input = await body(req);
       if (!input.manifest) return send(res, 400, { error: "必须提交 OWNER 签名的加密 manifest；API 不再接收明文开奖号码" });
       const draw = await enqueueManifest(input.manifest);
       return send(res, 201, draw);
     }
     if (req.method === "POST" && url.pathname.startsWith("/api/draws/") && url.pathname.endsWith("/complete")) {
+      const authError = adminAuthError(req);
+      if (authError) return send(res, authError.status, { error: authError.error });
       const round = decodeURIComponent(url.pathname.split("/")[3] || "");
       const draw = state.draws.find((item) => item.round === round);
       if (!draw) return send(res, 404, { error: "找不到该期数" });
