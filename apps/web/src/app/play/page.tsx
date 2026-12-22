@@ -21,9 +21,6 @@ export default function PlayPage() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [pool, setPool] = useState<PrizePool | null>(null);
-  const [csrfToken, setCsrfToken] = useState("");
-  const [wallet, setWallet] = useState("");
-  const [profile, setProfile] = useState<{ username: string | null; avatar: string } | null>(null);
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
   const { address: connectedAddress, chainId, isConnected } = useAccount();
   const { sendTransactionAsync } = useSendTransaction();
@@ -40,11 +37,6 @@ export default function PlayPage() {
     let active = true;
     fetch("/api/v1/prize-pool/current", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active && data) setPool(data); }).catch(() => {});
     fetch("/api/v1/testnet/payments/config", { cache: "no-store" }).then(async r => { if (!r.ok) throw new Error("測試網收款設定尚未完成，暫時不能付款"); return r.json() as Promise<PaymentConfig>; }).then(data => { if (active && data.chainId === 97 && data.currency === "tBNB") setPaymentConfig(data); }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "無法讀取測試網付款設定"); });
-    fetch("/api/v1/wallet-auth/me", { credentials: "same-origin", cache: "no-store" }).then(async r => r.ok ? r.json() as Promise<WalletMe> : null).then(async me => {
-      if (!active || !me?.authenticated) { if (active) { setWallet(""); setProfile(null); } return; }
-      setWallet(me.wallet); setProfile({ username: me.username ?? null, avatar: me.avatar || "🌱" }); setCsrfToken(me.csrfToken || "");
-
-    }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "遊戲積分讀取失敗"); });
     return () => { active = false; };
   }, []);
 
@@ -100,15 +92,14 @@ export default function PlayPage() {
 
   async function submitGameWager() {
     setError(""); setNotice("");
-    if (!wallet || !csrfToken || !isConnected || !connectedAddress) { setError("請先到用戶中心連接錢包並完成簽名登入。"); return; }
-    if (connectedAddress.toLowerCase() !== wallet.toLowerCase()) { setError("目前連接的錢包與已登入錢包不一致，請重新登入。"); return; }
+    if (!isConnected || !connectedAddress) { setError("請先連接錢包。"); return; }
     if (chainId !== 97) { setError("安全限制：只接受 BNB Testnet（Chain ID 97）。請切換至測試網，主網及其他網絡一律拒絕。"); return; }
     if (!paymentConfig || paymentConfig.chainId !== 97 || !/^0x[a-fA-F0-9]{40}$/.test(paymentConfig.paymentAddress)) { setError("測試網收款設定無效，已停止付款。"); return; }
     if (mainNumbers.length !== 6 || specialNumber === null) { setError("請完成六個平码及一個特码的選擇。"); return; }
     setBusy(true);
     try {
       const txHash = await sendTransactionAsync({ to: paymentConfig.paymentAddress as any, value: BigInt(paymentConfig.unitPriceWei), chainId: 97 });
-      const response = await fetch("/api/v1/testnet/payments/verify", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken }, body: JSON.stringify({ chainId: 97, txHash, wallet: connectedAddress, mainNumbers: sortedMain, specialNumber }) });
+      const response = await fetch("/api/v1/testnet/payments/verify", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chainId: 97, txHash, wallet: connectedAddress, mainNumbers: sortedMain, specialNumber }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "鏈上付款驗證未完成；請保留交易哈希並聯絡管理員，勿重複付款。交易：" + txHash);
       setNotice("測試網付款已驗證，注單 " + payload.ticketId + " 已建立。金額：0.0001 tBNB。交易：" + txHash);
@@ -123,7 +114,7 @@ export default function PlayPage() {
       <WalletIdentity compact />
     </header>
     <section className="play-wrap">
-      <div className="play-heading"><div><span className="portal-overline">ROUND 001 · BNB TESTNET</span><h1>參與中心</h1><p>先選六個平码，再切換選取一個特码。每個號碼的干支、生肖及五行依當年立春統一換碼。</p></div><div className="play-heading-side">{profile && <div className="play-user-chip"><span>{profile.avatar}</span><div><strong>{profile.username || "LuckyChain 用戶"}</strong><small>{wallet.slice(0,6)}…{wallet.slice(-4)}</small></div></div>}<span className="play-status">BNB 測試網</span></div></div>
+      <div className="play-heading"><div><span className="portal-overline">ROUND 001 · BNB TESTNET</span><h1>參與中心</h1><p>先選六個平码，再切換選取一個特码。每個號碼的干支、生肖及五行依當年立春統一換碼。</p></div><div className="play-heading-side">{isConnected && connectedAddress && <div className="play-user-chip"><span>◈</span><div><strong>已連接錢包</strong><small>{connectedAddress.slice(0,6)}…{connectedAddress.slice(-4)}</small></div></div>}<span className="play-status">BNB 測試網</span></div></div>
       <section className="play-pool-banner">
         <div><span className="portal-overline">TODAY'S PRIZE POOL</span><h2>今日獎池</h2><small>{pool?.snapshot ? pool.snapshot.source_note : "今日獎池尚未公布"}</small></div>
         <strong>{pool?.snapshot ? Number(pool.snapshot.amount).toLocaleString("en-US",{maximumFractionDigits:8}) + " " + pool.snapshot.currency_code : "—"}</strong>
@@ -156,8 +147,8 @@ export default function PlayPage() {
           <div className="ticket-row ticket-special-row"><span>已選特码</span><b className="ticket-special">{specialNumber===null?"尚未選擇":String(specialNumber).padStart(2,"0")}</b></div>
           <div className="ticket-row"><span>每組七球價格</span><b>0.0001 tBNB</b></div>
           <div className="ticket-row"><span>目前網絡</span><b>{chainId === 97 ? "BNB Testnet ✓" : "非測試網，禁止付款"}</b></div>
-          <button className="ticket-submit" disabled={busy || !wallet || !isConnected || !paymentConfig || chainId!==97 || mainNumbers.length!==6 || specialNumber===null} onClick={()=>void submitGameWager()}>{busy?"等待鏈上確認…":"支付 0.0001 tBNB 並建立注單"}</button>
-          {!wallet && <Link className="ticket-login-link" href="/account">連接錢包並登入 ↗</Link>}
+          <button className="ticket-submit" disabled={busy || !isConnected || !connectedAddress || !paymentConfig || chainId!==97 || mainNumbers.length!==6 || specialNumber===null} onClick={()=>void submitGameWager()}>{busy?"等待鏈上確認…":"支付 0.0001 tBNB 並建立注單"}</button>
+          {!isConnected && <Link className="ticket-login-link" href="/account">連接錢包 ↗</Link>}
           <small>僅供 BNB Testnet 技術測試。每組完整七球收取 0.0001 tBNB；測試幣無真實價值。請勿使用 BNB 主網或真實資金。</small>
         </aside>
       </div>
