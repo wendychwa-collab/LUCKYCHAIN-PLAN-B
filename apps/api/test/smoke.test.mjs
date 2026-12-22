@@ -108,6 +108,7 @@ test("API accepts only OWNER-signed encrypted manifests and queues no plaintext 
   const records = await fetch(base + "/api/draws");
   const listed = await records.json();
   assert.equal(listed[0].status, "scheduled");
+  assert.equal(listed[0].brandName, "PLAN B DEMO");
   assert.equal(Object.hasOwn(listed[0], "mainNumbers"), false);
 
   const next = await fetch(base + "/api/draws/next");
@@ -120,6 +121,8 @@ test("API accepts only OWNER-signed encrypted manifests and queues no plaintext 
   });
   assert.equal(duplicate.status, 409);
 
+  const unauthorizedComplete = await fetch(base + "/api/draws/20261221/complete", { method: "POST" });
+  assert.equal(unauthorizedComplete.status, 401);
   const complete = await fetch(base + "/api/draws/20261221/complete", { method: "POST", headers: { authorization: "Bearer test-owner-token" } });
   assert.equal(complete.status, 409);
 });
