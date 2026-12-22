@@ -1,0 +1,108 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", { skip: process.env.RUN_SOFTHSM_INTEGRATION !== "1" }, async () => {
+  const apiDir = fileURLToPath(new URL("..", import.meta.url));
+  const repoRoot = resolve(apiDir, "../..");
+  const workerDir = join(repoRoot, "apps/crypto-worker");
+  const root = await mkdtemp(join(tmpdir(), "planb-api-softhsm-"));
+  const tokenDir = join(root, "tokens");
+  const confDir = join(root, "softhsm");
+  const keysDir = join(root, "keys");
+  const queueDir = join(root, "queue");
+  const releasedDir = join(root, "released");
+  const dataFile = join(root, "plan-b.json");
+  const port = 43200 + (process.pid % 1000);
+  const base = `http://127.0.0.1:${port}`;
+  let api;
+
+  await Promise.all([mkdir(tokenDir), mkdir(confDir), mkdir(keysDir), mkdir(queueDir), mkdir(releasedDir)]);
+  const env = {
+    ...process.env,
+    SOFTHSM_PIN: "12345678",
+    SOFTHSM_SO_PIN: "87654321",
+    TOKEN_DIR: tokenDir,
+    KEYS_DIR: keysDir,
+    CONF_DIR: confDir,
+    SOFTHSM2_CONF: join(confDir, "softhsm2.conf"),
+    PKCS11_MODULE: process.env.PKCS11_MODULE || "/usr/lib/softhsm/libsofthsm2.so",
+    PKCS11_TOKEN_LABEL: "planb-api-test",
+    PKCS11_KEY_LABEL: "planb-draw-decrypt",
+    PKCS11_KEY_ID: "01",
+    QUEUE_DIR: queueDir,
+    RELEASED_DIR: releasedDir
+  };
+
+  const run = (command, args, options = {}) => {
+    const result = spawnSync(command, args, { cwd: workerDir, env, encoding: "utf8", ...options });
+    if (result.status !== 0) throw new Error((result.stderr || result.stdout || "Command failed") + " (" + command + ")");
+    return result.stdout;
+  };
+
+  try {
+    run("bash", ["scripts/provision-softhsm.sh"]);
+    run(process.execPath, ["scripts/generate-test-owner.mjs", keysDir]);
+    const drawPath = join(root, "draw.json");
+    const manifestPath = join(queueDir, "20261229.json");
+    await writeFile(drawPath, JSON.stringify({ round: "20261229", mainNumbers: [3, 8, 16, 22, 31, 45], specialNumber: 19 }));
+    const releaseAt = new Date(Date.now() + 6500).toISOString();
+    run(process.execPath, ["scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
+      env: { ...env, OWNER_TEST: "1" }
+    });
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    await rm(manifestPath);
+
+    const fingerprint = (await readFile(join(keysDir, "test-owner-public-fingerprint.txt"), "utf8")).trim();
+    api = spawn(process.execPath, ["src/server.mjs"], {
+      cwd: apiDir,
+      env: {
+        ...env,
+        PORT: String(port),
+        PLANB_DATA_FILE: dataFile,
+        OWNER_PUBLIC_KEY_FILE: join(keysDir, "test-owner-public.asc"),
+        OWNER_PUBLIC_KEY_FINGERPRINT: fingerprint,
+        DRAW_ENCRYPTION_PUBLIC_KEY_FILE: join(keysDir, "draw-encryption-public.pem"),
+        START_CRYPTO_WORKER: "true"
+      },
+      stdio: "ignore"
+    });
+
+    let ready = false;
+    for (let i = 0; i < 80; i++) {
+      try { const response = await fetch(base + "/health"); if (response.ok) { ready = true; break; } } catch {}
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 150));
+    }
+    assert.equal(ready, true, "API did not start");
+
+    const submit = await fetch(base + "/api/draws", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ manifest })
+    });
+    assert.equal(submit.status, 201);
+
+    let completed = null;
+    for (let i = 0; i < 100; i++) {
+      const response = await fetch(base + "/api/draws");
+      const draws = await response.json();
+      if (draws[0]?.status === "completed") { completed = draws[0]; break; }
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
+    }
+    assert.ok(completed, "API did not observe a verified Worker release");
+    assert.deepEqual(completed.mainNumbers, [3, 8, 16, 22, 31, 45]);
+    assert.equal(completed.specialNumber, 19);
+
+    const confirm = await fetch(base + "/api/draws/20261229/complete", { method: "POST" });
+    assert.equal(confirm.status, 200);
+    assert.equal((await confirm.json()).status, "completed");
+  } finally {
+    api?.kill("SIGTERM");
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
+    await rm(root, { recursive: true, force: true });
+  }
+});
