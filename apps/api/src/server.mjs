@@ -232,6 +232,7 @@ const server = createServer(async (req, res) => {
       const draws = [];
       for (const item of state.draws) {
         const released = await readReleased(item.round);
+        if (!released && item.status === "completed") throw new Error("Completed draw release record is missing");
         draws.push(released ? { ...item, brandName: state.settings.brandName, status: "completed", mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt } : { ...item, brandName: state.settings.brandName });
       }
       return send(res, 200, draws);
