@@ -20,7 +20,7 @@ const READ_RATE_MAX = Math.max(30, Number(process.env.READ_RATE_MAX || 300));
 const WRITE_RATE_MAX = Math.max(3, Number(process.env.WRITE_RATE_MAX || 10));
 const publicKeyFile = process.env.OWNER_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.OWNER_PUBLIC_KEY_FILE) : "";
 const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE) : "";
-const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [] };
+const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [] };
 let cryptoWorker;
 let cryptoWorkerStatus = "disabled";
 let mutationQueue = Promise.resolve();
@@ -34,7 +34,7 @@ function withMutationLock(task) {
 async function load() {
   try {
     const parsed = JSON.parse(await readFile(dataFile, "utf8"));
-    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [] };
+    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [] };
   } catch (error) {
     if (error?.code === "ENOENT") return structuredClone(defaultState);
     throw error;
@@ -192,6 +192,64 @@ async function readReleased(round) {
     throw error;
   }
 }
+const TESTNET_CHAIN_ID = 97;
+const TICKET_PRICE_WEI = 100000000000000n;
+const EVM_ADDRESS = /^0x[a-fA-F0-9]{40}$/;
+const TX_HASH = /^0x[a-fA-F0-9]{64}$/;
+
+async function rpc(method, params = []) {
+  const endpoint = process.env.PLANB_TESTNET_RPC_URL || "https://data-seed-prebsc-1-s1.bnbchain.org:8545";
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!response.ok) throw Object.assign(new Error("BNB Testnet RPC is unavailable"), { statusCode: 503 });
+  const payload = await response.json();
+  if (payload.error) throw Object.assign(new Error("BNB Testnet RPC rejected the verification request"), { statusCode: 503 });
+  return payload.result;
+}
+
+function testnetPaymentConfig() {
+  const paymentAddress = String(process.env.PLANB_TESTNET_PAYMENT_ADDRESS || "").trim();
+  if (!EVM_ADDRESS.test(paymentAddress)) return null;
+  return { chainId: TESTNET_CHAIN_ID, currency: "tBNB", unitPriceWei: TICKET_PRICE_WEI.toString(), paymentAddress };
+}
+
+async function verifyTestnetPayment(input) {
+  const config = testnetPaymentConfig();
+  if (!config) throw Object.assign(new Error("Testnet payment receiver is not configured"), { statusCode: 503 });
+  if (Number(input.chainId) !== TESTNET_CHAIN_ID) throw Object.assign(new Error("Only BNB Testnet (Chain ID 97) is accepted"), { statusCode: 400 });
+  const txHash = String(input.txHash || "").trim();
+  const wallet = String(input.wallet || "").trim();
+  if (!TX_HASH.test(txHash) || !EVM_ADDRESS.test(wallet)) throw Object.assign(new Error("Transaction hash or wallet address is invalid"), { statusCode: 400 });
+  if (!Array.isArray(input.mainNumbers) || input.mainNumbers.length !== 6 ||
+      input.mainNumbers.some((n) => !Number.isInteger(n) || n < 1 || n > 49) ||
+      new Set(input.mainNumbers).size !== 6 ||
+      !Number.isInteger(input.specialNumber) || input.specialNumber < 1 || input.specialNumber > 49 ||
+      input.mainNumbers.includes(input.specialNumber)) {
+    throw Object.assign(new Error("A ticket must contain six unique main numbers and one different special number"), { statusCode: 400 });
+  }
+  const networkChainId = await rpc("eth_chainId");
+  if (BigInt(networkChainId) !== 97n) throw Object.assign(new Error("Configured RPC endpoint is not BNB Testnet; payment rejected"), { statusCode: 503 });
+  const [tx, receipt] = await Promise.all([
+    rpc("eth_getTransactionByHash", [txHash]),
+    rpc("eth_getTransactionReceipt", [txHash])
+  ]);
+  if (!tx || !receipt) throw Object.assign(new Error("Transaction is not yet visible on BNB Testnet"), { statusCode: 409 });
+  if (String(tx.from || "").toLowerCase() !== wallet.toLowerCase()) throw Object.assign(new Error("Transaction sender does not match the submitted wallet"), { statusCode: 400 });
+  if (String(tx.to || "").toLowerCase() !== config.paymentAddress.toLowerCase()) throw Object.assign(new Error("Transaction recipient does not match the configured testnet receiver"), { statusCode: 400 });
+  if (BigInt(tx.value || "0x0") !== TICKET_PRICE_WEI) throw Object.assign(new Error("Payment amount must be exactly 0.0001 tBNB per ticket"), { statusCode: 400 });
+  if (BigInt(receipt.status || "0x0") !== 1n) throw Object.assign(new Error("Testnet payment transaction failed"), { statusCode: 400 });
+  const latestBlock = BigInt(await rpc("eth_blockNumber"));
+  const receiptBlock = BigInt(receipt.blockNumber);
+  if (latestBlock < receiptBlock || latestBlock - receiptBlock < 1n) {
+    throw Object.assign(new Error("Payment needs at least one block confirmation"), { statusCode: 409 });
+  }
+  return { txHash, wallet, paymentAddress: config.paymentAddress, chainId: TESTNET_CHAIN_ID, amountWei: TICKET_PRICE_WEI.toString(), blockNumber: receiptBlock.toString() };
+}
+
 async function enqueueManifest(manifest) {
   const armored = await ownerPublicKey();
   try {
@@ -254,6 +312,32 @@ const server = createServer(async (req, res) => {
         mode: "signed-encrypted-draws",
         cryptoWorker: cryptoWorkerStatus,
         version: "0.4.0"
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/api/v1/testnet/payments/config") {
+      const config = testnetPaymentConfig();
+      if (!config) return send(res, 503, { error: "Testnet payment receiver is not configured" });
+      return send(res, 200, config);
+    }
+    if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/verify") {
+      const input = await body(req);
+      return await withMutationLock(async () => {
+        const txHash = String(input.txHash || "").toLowerCase();
+        const state = await load();
+        const existing = state.payments.find((payment) => payment.txHash === txHash);
+        if (existing) return send(res, 409, { error: "This transaction has already been used for a ticket", ticketId: existing.ticketId });
+        const verified = await verifyTestnetPayment(input);
+        const ticket = {
+          ticketId: randomUUID(),
+          mainNumbers: [...input.mainNumbers].sort((a, b) => a - b),
+          specialNumber: input.specialNumber,
+          payment: verified,
+          createdAt: new Date().toISOString(),
+          status: "testnet-paid"
+        };
+        state.payments.unshift({ txHash: verified.txHash.toLowerCase(), ticketId: ticket.ticketId, wallet: verified.wallet.toLowerCase(), createdAt: ticket.createdAt });
+        await save(state);
+        return send(res, 201, ticket);
       });
     }
     if (req.method === "GET" && url.pathname === "/api/crypto/public-key") {
