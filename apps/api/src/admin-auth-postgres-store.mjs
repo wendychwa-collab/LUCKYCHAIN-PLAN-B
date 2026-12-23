@@ -141,7 +141,7 @@ export function createAdminAuthPostgresStore({ databaseUrl = process.env.DATABAS
     const raw = await readFile(path, "utf8");
     const state = normalizeState(JSON.parse(raw));
     if (!state.ownerAdminId || !state.admins.some(a => a.id === state.ownerAdminId && a.active)) {
-      throw new Error("Legacy import requires the existing active Owner; no replacement Owner will be generated");
+      throw new Error("Legacy import requires the existing active Owner; empty or ownerless JSON cannot initialize PostgreSQL authentication");
     }
     const sourceSha256 = createHash("sha256").update(raw).digest("hex");
     const client = await pool.connect();
