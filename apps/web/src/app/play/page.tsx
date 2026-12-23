@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { useAppKit } from "@reown/appkit/react";
 import { useAccount, useSendTransaction } from "wagmi";
 import Link from "next/link";
 import WalletIdentity from "../wallet-identity";
@@ -22,10 +23,46 @@ export default function PlayPage() {
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const { address: connectedAddress, chainId, isConnected } = useAccount();
+  const { open: openWalletConnect } = useAppKit();
+  const [continueToPaymentAfterConnect, setContinueToPaymentAfterConnect] = useState(false);
   const { sendTransactionAsync } = useSendTransaction();
   const [busy, setBusy] = useState(false);
   const [calendarDate, setCalendarDate] = useState(() => new Date());
   const sortedMain = useMemo(() => [...mainNumbers].sort((a, b) => a - b), [mainNumbers]);
+
+  function goToWalletPayment() {
+    document.getElementById("wallet-payment-panel")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => document.getElementById("wallet-payment-action")?.focus(), 350);
+  }
+
+  function confirmSelectedNumbers() {
+    setError("");
+    setNotice("");
+    if (mainNumbers.length !== 6 || specialNumber === null) {
+      setError("請先完整選擇六個平码及一個特码，才能繼續。");
+      return;
+    }
+    if (!isConnected || !connectedAddress) {
+      setContinueToPaymentAfterConnect(true);
+      setNotice("七個號碼已確認，請先連接錢包。連接成功後將自動前往付款區。");
+      void openWalletConnect({ view: "Connect", namespace: "eip155" });
+      return;
+    }
+    setContinueToPaymentAfterConnect(false);
+    setNotice(chainId === 97
+      ? "七個號碼已確認，請在付款區確認金額並提交付款。"
+      : "錢包已連接。請在付款區切換至 BNB Testnet（Chain ID 97）後再付款。");
+    goToWalletPayment();
+  }
+
+  useEffect(() => {
+    if (!continueToPaymentAfterConnect || !isConnected || !connectedAddress) return;
+    setContinueToPaymentAfterConnect(false);
+    setNotice(chainId === 97
+      ? "錢包連接成功，請確認付款金額後提交。"
+      : "錢包連接成功，請切換至 BNB Testnet（Chain ID 97）後付款。");
+    goToWalletPayment();
+  }, [continueToPaymentAfterConnect, isConnected, connectedAddress, chainId]);
 
   useEffect(() => {
     const calendarTimer = window.setInterval(() => setCalendarDate(new Date()), 15_000);
@@ -149,17 +186,17 @@ export default function PlayPage() {
             </section>
           </div>
           <div className="zodiac-legend"><span className="element-wood">木</span><span className="element-fire">火</span><span className="element-earth">土</span><span className="element-metal">金</span><span className="element-water">水</span><small>天干五行、生肖及颜色均以每年立春作为换码界线。</small></div>
-          <div className="picker-actions"><button onClick={()=>{setMainNumbers([]);setSpecialNumber(null);setNotice("");setError("");}}>清空全部</button><button onClick={quickPick}>快捷選擇七個號碼</button><button onClick={()=>{if(mainNumbers.length===6 && specialNumber!==null) setNotice("七個號碼已完整，請在右側確認投注紀錄。"); else setError("必須完整選擇六個平码和一個特码。");}}>確認七個號碼</button></div>
+          <div className="picker-actions"><button onClick={()=>{setMainNumbers([]);setSpecialNumber(null);setNotice("");setError("");}}>清空全部</button><button onClick={quickPick}>快捷選擇七個號碼</button><button type="button" onClick={confirmSelectedNumbers}>確認七個號碼</button></div>
           {error && <p className="picker-error" role="alert">{error}</p>}
           {notice && <p className="picker-notice" role="status">{notice}</p>}
         </section>
-        <aside className="ticket-panel">
+        <aside className="ticket-panel" id="wallet-payment-panel">
           <span className="portal-overline">GAME TICKET</span><h2>注單預覽</h2>
           <p>平码（六個）</p><div className="ticket-balls">{Array.from({length:6},(_,i)=><span key={i} className={sortedMain[i]?"filled":""}>{sortedMain[i]?String(sortedMain[i]).padStart(2,"0"):"—"}</span>)}</div>
           <div className="ticket-row ticket-special-row"><span>已選特码</span><b className="ticket-special">{specialNumber===null?"尚未選擇":String(specialNumber).padStart(2,"0")}</b></div>
           <div className="ticket-row"><span>每組七球價格</span><b>0.0001 tBNB</b></div>
           <div className="ticket-row"><span>目前網絡</span><b>{chainId === 97 ? "BNB Testnet ✓" : "非測試網，禁止付款"}</b></div>
-          <button className="ticket-submit" disabled={busy || !isConnected || !connectedAddress || !paymentConfig || chainId!==97 || mainNumbers.length!==6 || specialNumber===null} onClick={()=>void submitGameWager()}>{busy?"等待鏈上確認…":"支付 0.0001 tBNB 並建立注單"}</button>
+          <button id="wallet-payment-action" className="ticket-submit" disabled={busy || !isConnected || !connectedAddress || !paymentConfig || chainId!==97 || mainNumbers.length!==6 || specialNumber===null} onClick={()=>void submitGameWager()}>{busy?"等待鏈上確認…":"支付 0.0001 tBNB 並建立注單"}</button>
           {!isConnected && <Link className="ticket-login-link" href="/account">連接錢包 ↗</Link>}
           <small>僅供 BNB Testnet 技術測試。每組完整七球收取 0.0001 tBNB；測試幣無真實價值。請勿使用 BNB 主網或真實資金。</small>
           {isConnected && <section className="ticket-history"><div className="ticket-history-heading"><h3>我的投注号码</h3><span>共 {tickets.length} 笔</span></div>{tickets.length === 0 ? <p>尚無已驗證付款的注單。</p> : tickets.map(ticket => <article key={ticket.ticketId}><b><span className="ticket-history-main">{ticket.mainNumbers.map(n=>String(n).padStart(2,"0")).join(" · ")}</span><span className="ticket-history-special">特码 {String(ticket.specialNumber).padStart(2,"0")}</span></b></article>)}</section>}
