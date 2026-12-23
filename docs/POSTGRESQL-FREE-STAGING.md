@@ -58,3 +58,9 @@ Credits are recorded in the testnet prize ledger only. They are not automatic bl
 - Existing tickets without a provable round remain unbound; never guess their round.
 - Old tickets without a payout rule snapshot remain marked as unavailable for payout calculation.
 - Do not enable production funds or withdrawals from this staging configuration.
+
+## Render Free scheduling limitation
+
+The database is persistent, but the current Render Free web service is not an always-on worker. Render may spin a free web service down after 15 minutes without inbound traffic, and its local filesystem is ephemeral. The encrypted SoftHSM backup above protects the key across restarts, but a sleeping service cannot execute the 21:00 release while it is asleep.
+
+For staging-only scheduled draws, configure a free external daily HTTP ping to the API `/health` endpoint at approximately 20:55 Asia/Taipei. This wakes the service before the 21:00 release and the child SoftHSM worker can process the queue. This is a best-effort free workaround, not an uptime guarantee; Render can restart or suspend free services. Do not use this configuration for real-money or production draws.
