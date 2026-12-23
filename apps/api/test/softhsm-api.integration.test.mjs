@@ -178,7 +178,7 @@ test("PostgreSQL-backed API, SoftHSM and all draw views share one immutable rele
           DRAW_ENCRYPTION_PUBLIC_KEY_FILE: join(keysDir, "draw-encryption-public.pem"),
           START_CRYPTO_WORKER: "true",
           NODE_OPTIONS: "--import=" + testClockPath,
-          PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 15000)
+          PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 2500)
         },
         stdio: ["ignore", "pipe", "pipe"]
       });
