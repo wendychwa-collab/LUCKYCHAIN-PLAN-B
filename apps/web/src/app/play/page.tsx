@@ -11,13 +11,11 @@ const range = Array.from({ length: 49 }, (_, i) => i + 1);
 type PrizePool = { poolDate: string; snapshot: null | { amount: string; currency_code: string; created_at: string; source_note: string }; verifiedOnChain: boolean };
 type PaymentConfig = { chainId: number; currency: "tBNB"; unitPriceWei: string; paymentAddress: string };
 type Ticket = { ticketId: string; mainNumbers: number[]; specialNumber: number; payment: { txHash: string; amountWei: string; chainId: number }; createdAt: string; status: string };
-type SelectionMode = "main" | "special";
 const elementClass: Record<ElementName,string> = { 木:"wood",火:"fire",土:"earth",金:"metal",水:"water" };
 
 export default function PlayPage() {
   const [mainNumbers, setMainNumbers] = useState<number[]>([]);
   const [specialNumber, setSpecialNumber] = useState<number | null>(null);
-  const [selectionMode, setSelectionMode] = useState<SelectionMode>("main");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [pool, setPool] = useState<PrizePool | null>(null);
@@ -51,19 +49,19 @@ export default function PlayPage() {
     return () => { active = false; };
   }, [isConnected, connectedAddress]);
 
-  function renderNumberBall(number: number) {
+  function renderNumberBall(number: number, mode: "main" | "special") {
     const info = getNumberInfo(number, calendarDate);
     const isMain = mainNumbers.includes(number);
     const isSpecial = specialNumber === number;
-    const selected = selectionMode === "main" ? isMain : isSpecial;
-    const disabled = selectionMode === "main"
+    const selected = mode === "main" ? isMain : isSpecial;
+    const disabled = mode === "main"
       ? isSpecial || (!isMain && mainNumbers.length >= 6)
       : isMain;
     return <button key={number}
       type="button"
       className={`${isMain ? "picked" : ""} ${isSpecial ? "special-picked" : ""} element-${elementClass[info.element]}`}
       disabled={disabled}
-      onClick={() => selectionMode === "main" ? toggleMainNumber(number) : toggleSpecialNumber(number)}
+      onClick={() => mode === "main" ? toggleMainNumber(number) : toggleSpecialNumber(number)}
       aria-pressed={selected}
       aria-label={`${number}號，${info.stemBranch}，五行${info.element}，${info.animal}`}
       title={`${number} · ${info.stemBranch} · ${info.animal} · ${info.element}行`}>
@@ -83,7 +81,6 @@ export default function PlayPage() {
     if (mainNumbers.length >= 6) return;
     const next = [...mainNumbers, number];
     setMainNumbers(next);
-    if (next.length === 6) setSelectionMode("special");
   }
 
   function toggleSpecialNumber(number: number) {
@@ -97,7 +94,6 @@ export default function PlayPage() {
     for (let i = nums.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [nums[i], nums[j]] = [nums[j], nums[i]]; }
     setMainNumbers(nums.slice(0, 6).sort((a, b) => a - b));
     setSpecialNumber(nums[6]);
-    setSelectionMode("special");
     setNotice("已產生六個平码及一個不同的特码。");
   }
 
@@ -136,20 +132,26 @@ export default function PlayPage() {
       <div className="play-layout">
         <section className="picker-panel">
           <div className="picker-title"><div><span className="portal-overline">NUMBER SELECTION</span><h2>選碼區</h2></div><span>{mainNumbers.length} / 6 平码 · {specialNumber === null ? "特码未選" : "特码已選"}</span></div>
-          <div className="selection-mode-switch" role="tablist" aria-label="選碼模式">
-            <button type="button" role="tab" aria-selected={selectionMode === "main"} className={selectionMode === "main" ? "selected" : ""} onClick={()=>setSelectionMode("main")}>平码選取 <b>{mainNumbers.length}/6</b></button>
-            <button type="button" role="tab" aria-selected={selectionMode === "special"} className={selectionMode === "special" ? "selected special-tab" : "special-tab"} onClick={()=>setSelectionMode("special")}>特码選取 <b>{specialNumber === null ? "0/1" : "1/1"}</b></button>
-          </div>
-          <div className={selectionMode === "main" ? "number-zone single-picker main-zone" : "number-zone single-picker special-zone"}>
-            <div className="number-zone-heading">
-              <div><b>{selectionMode === "main" ? "平码区" : "特码区"}</b><small>{selectionMode === "main" ? "選擇六個不同號碼；已選六碼會自動切換至特码" : "選擇一個不同於六個平码的號碼"}</small></div>
-              <strong>{selectionMode === "main" ? mainNumbers.length + " / 6" : (specialNumber === null ? "0 / 1" : "1 / 1")}</strong>
-            </div>
-            <div className="number-picker">{range.map(renderNumberBall)}</div>
-            <p className="picker-selection-summary"><span>已選平码：<b>{sortedMain.length ? sortedMain.map(n=>String(n).padStart(2,"0")).join(" · ") : "—"}</b></span><span>特码：<b>{specialNumber === null ? "—" : String(specialNumber).padStart(2,"0")}</b></span></p>
+          <div className="number-zones-grid">
+            <section className="number-zone single-picker main-zone">
+              <div className="number-zone-heading">
+                <div><b>平码区</b><small>选择六个不同号码</small></div>
+                <strong>{mainNumbers.length} / 6</strong>
+              </div>
+              <div className="number-picker">{range.map(number => renderNumberBall(number, "main"))}</div>
+              <p className="picker-selection-summary"><span>已选平码：<b>{sortedMain.length ? sortedMain.map(n=>String(n).padStart(2,"0")).join(" · ") : "—"}</b></span></p>
+            </section>
+            <section className="number-zone single-picker special-zone">
+              <div className="number-zone-heading">
+                <div><b>特码区</b><small>选择一个与平码不同的号码</small></div>
+                <strong>{specialNumber === null ? "0 / 1" : "1 / 1"}</strong>
+              </div>
+              <div className="number-picker">{range.map(number => renderNumberBall(number, "special"))}</div>
+              <p className="picker-selection-summary"><span>已选特码：<b>{specialNumber === null ? "—" : String(specialNumber).padStart(2,"0")}</b></span></p>
+            </section>
           </div>
           <div className="zodiac-legend"><span className="element-wood">木</span><span className="element-fire">火</span><span className="element-earth">土</span><span className="element-metal">金</span><span className="element-water">水</span><small>天干五行、生肖及颜色均以每年立春作为换码界线。</small></div>
-          <div className="picker-actions"><button onClick={()=>{setMainNumbers([]);setSpecialNumber(null);setSelectionMode("main");setNotice("");setError("");}}>清空全部</button><button onClick={quickPick}>快捷選擇七個號碼</button><button onClick={()=>{if(mainNumbers.length===6 && specialNumber!==null) setNotice("七個號碼已完整，請在右側確認投注紀錄。"); else setError("必須完整選擇六個平码和一個特码。");}}>確認七個號碼</button></div>
+          <div className="picker-actions"><button onClick={()=>{setMainNumbers([]);setSpecialNumber(null);setNotice("");setError("");}}>清空全部</button><button onClick={quickPick}>快捷選擇七個號碼</button><button onClick={()=>{if(mainNumbers.length===6 && specialNumber!==null) setNotice("七個號碼已完整，請在右側確認投注紀錄。"); else setError("必須完整選擇六個平码和一個特码。");}}>確認七個號碼</button></div>
           {error && <p className="picker-error" role="alert">{error}</p>}
           {notice && <p className="picker-notice" role="status">{notice}</p>}
         </section>
