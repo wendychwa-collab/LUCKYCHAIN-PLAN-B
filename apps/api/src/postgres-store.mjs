@@ -9,7 +9,7 @@ const defaultMigrationsDir = resolve(moduleDir, "../migrations");
 
 function multiplyAtomicByMultiplier(amountAtomic, multiplier) {
   const value = String(multiplier || "");
-  if (!/^\\d{1,12}(?:\\.\\d{1,8})?$/.test(value)) throw new Error("Prize multiplier is invalid");
+  if (!/^\d{1,12}(?:\.\d{1,8})?$/.test(value)) throw new Error("Prize multiplier is invalid");
   const [whole, fraction = ""] = value.split(".");
   const scale = 10n ** BigInt(fraction.length);
   const multiplierScaled = BigInt(whole) * scale + BigInt(fraction || "0");
@@ -373,7 +373,7 @@ export async function createPostgresStore({
   async function createPrizeRuleVersion({ firstPrizeMultiplier, secondPrizeMultiplier, actorId }) {
     const first = String(firstPrizeMultiplier || "");
     const second = String(secondPrizeMultiplier || "");
-    if (!/^\\d{1,12}(?:\\.\\d{1,8})?$/.test(first) || !/^\\d{1,12}(?:\\.\\d{1,8})?$/.test(second) ||
+    if (!/^\d{1,12}(?:\.\d{1,8})?$/.test(first) || !/^\d{1,12}(?:\.\d{1,8})?$/.test(second) ||
         Number(first) <= 0 || Number(second) <= 0) {
       throw Object.assign(new Error("Both prize multipliers must be positive decimals with up to 8 decimal places"), { statusCode: 400 });
     }
