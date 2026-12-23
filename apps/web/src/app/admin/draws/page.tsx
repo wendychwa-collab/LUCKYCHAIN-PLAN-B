@@ -4,6 +4,7 @@ import "../login/admin.css";
 import Link from "next/link";
 import AdminLogoutButton from "../admin-logout-button";
 import { useCallback, useEffect, useState } from "react";
+import * as openpgp from "openpgp";
 import type { ChangeEvent, FormEvent } from "react";
 
 type Draw = {
@@ -35,6 +36,13 @@ export default function AdminDrawsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [manualRound, setManualRound] = useState("");
+  const [manualDate, setManualDate] = useState("");
+  const [manualMainNumbers, setManualMainNumbers] = useState<string[]>(["", "", "", "", "", ""]);
+  const [manualSpecialNumber, setManualSpecialNumber] = useState("");
+  const [ownerPrivateKeyFile, setOwnerPrivateKeyFile] = useState<File | null>(null);
+  const [ownerPassphrase, setOwnerPassphrase] = useState("");
+  const [generatingManifest, setGeneratingManifest] = useState(false);
 
   const request = useCallback(async (path: string, init?: RequestInit) => {
     const response = await fetch(path, {
@@ -60,6 +68,112 @@ export default function AdminDrawsPage() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [request]);
+
+  function canonicalJson(value: unknown): string {
+    if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+    if (value && typeof value === "object") {
+      return "{" + Object.keys(value as Record<string, unknown>).sort()
+        .map(key => JSON.stringify(key) + ":" + canonicalJson((value as Record<string, unknown>)[key])).join(",") + "}";
+    }
+    return JSON.stringify(value);
+  }
+
+  function bytesToBase64(bytes: Uint8Array): string {
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  }
+
+  function bytesToHex(bytes: Uint8Array): string {
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function generateEncryptedManifest() {
+    setGeneratingManifest(true);
+    setError("");
+    setNotice("");
+    let rawContentKey: Uint8Array | null = null;
+    try {
+      const round = manualRound.trim();
+      if (!/^\d{1,32}$/.test(round) || BigInt(round) <= 0n) throw new Error("請輸入有效的正整數期號。");
+      if (!manualDate) throw new Error("請選擇開獎日期。");
+      const mainNumbers = manualMainNumbers.map(value => Number(value));
+      const specialNumber = Number(manualSpecialNumber);
+      const allNumbers = [...mainNumbers, specialNumber];
+      if (mainNumbers.length !== 6 || mainNumbers.some(value => !Number.isInteger(value) || value < 1 || value > 49) ||
+          !Number.isInteger(specialNumber) || specialNumber < 1 || specialNumber > 49 ||
+          new Set(allNumbers).size !== 7) {
+        throw new Error("必須輸入六個互不重複的平码，以及一個與平码不同的特码（01–49）。");
+      }
+      if (!ownerPrivateKeyFile) throw new Error("請選擇 OWNER 的 PGP 私鑰檔。");
+      const releaseAt = new Date(manualDate + "T21:00:00+08:00").toISOString();
+      if (Date.parse(releaseAt) <= Date.now()) throw new Error("開獎日期與時間必須是未來的台北時間 21:00。");
+
+      const nonceBytes = crypto.getRandomValues(new Uint8Array(32));
+      const nonce = bytesToHex(nonceBytes);
+      const payload = { round, mainNumbers, specialNumber, nonce };
+      const commitmentPayload = { project: "LUCKYCHAIN-PLAN-B", ...payload };
+      const commitmentDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(commitmentPayload))));
+      const commitment = bytesToHex(commitmentDigest);
+
+      const keyResponse = await fetch("/api/v1/draws/encryption-key", { cache: "no-store" });
+      const keyData = await keyResponse.json().catch(() => ({}));
+      if (!keyResponse.ok || typeof keyData.publicKeyPem !== "string") {
+        throw new Error(keyData.error || "無法取得开奖加密公鑰，請確認 SoftHSM 服務設定。");
+      }
+      const pemBody = keyData.publicKeyPem.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s/g, "");
+      const publicKeyBytes = Uint8Array.from(atob(pemBody), character => character.charCodeAt(0));
+      const rsaPublicKey = await crypto.subtle.importKey(
+        "spki", publicKeyBytes, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]
+      );
+
+      rawContentKey = crypto.getRandomValues(new Uint8Array(32));
+      const aesKey = await crypto.subtle.importKey("raw", rawContentKey, { name: "AES-GCM" }, false, ["encrypt"]);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const encryptedPayload = new Uint8Array(await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv }, aesKey, new TextEncoder().encode(canonicalJson(payload))
+      ));
+      const tag = encryptedPayload.slice(encryptedPayload.length - 16);
+      const ciphertext = encryptedPayload.slice(0, encryptedPayload.length - 16);
+      const wrappedKey = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsaPublicKey, rawContentKey));
+
+      const unsignedManifest = {
+        schema: "planb.draw.v1",
+        project: "LUCKYCHAIN-PLAN-B",
+        round,
+        releaseAt,
+        commitment: { algorithm: "SHA-256", value: commitment },
+        envelope: {
+          algorithm: "RSA-OAEP-256+A256GCM",
+          wrappedKey: bytesToBase64(wrappedKey),
+          iv: bytesToBase64(iv),
+          tag: bytesToBase64(tag),
+          ciphertext: bytesToBase64(ciphertext)
+        }
+      };
+      const privateKey = await openpgp.readPrivateKey({ armoredKey: await ownerPrivateKeyFile.text() });
+      const signingKey = await openpgp.decryptKey({ privateKey, passphrase: ownerPassphrase });
+      const message = await openpgp.createMessage({ text: canonicalJson(unsignedManifest) });
+      const armoredSignature = await openpgp.sign({ message, signingKeys: signingKey, detached: true });
+      const manifest = {
+        ...unsignedManifest,
+        signature: { algorithm: "OpenPGP-detached", armored: armoredSignature }
+      };
+      setManifestText(JSON.stringify(manifest, null, 2));
+      setFileName("browser-generated-signed-encrypted-manifest.json");
+      setRound(round);
+      setReleaseAt(releaseAt);
+      setCommitment(commitment);
+      setNotice("已在本機完成隨機數、AES-GCM 加密、RSA-OAEP 封裝及 OWNER PGP 簽名。明文號碼、私鑰與密碼沒有傳送到伺服器；請再核對期號與時間後提交加密檔。");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "本機產生加密開獎檔失敗");
+    } finally {
+      rawContentKey?.fill(0);
+      setOwnerPassphrase("");
+      setOwnerPrivateKeyFile(null);
+      setGeneratingManifest(false);
+    }
+  }
 
   function inspectManifest(text: string) {
     setManifestText(text);
@@ -109,6 +223,37 @@ export default function AdminDrawsPage() {
       <div className="admin-eyebrow">CONTROL ROOM / DRAW OPERATIONS</div>
       <h1>手動輸入開獎號碼</h1>
       <p>在離線環境準備六個平码與一個特码，產生 PGP 簽名、加密的開獎 manifest，再將加密檔輸入此模組。伺服器不接收明文號碼。</p>
+    </section>
+
+    <section className="admin-dashboard-panel">
+      <div className="admin-dashboard-head"><div><span className="admin-card-kicker">LOCAL ENCRYPT & SIGN</span><h2>OWNER 本機輸入七個開獎號碼</h2></div><span className="admin-status-chip">PRIVATE KEY STAYS LOCAL</span></div>
+      <p className="admin-dashboard-note">可直接在此輸入六個平码與一個特码。瀏覽器會在本機使用 SoftHSM 對應的公開加密金鑰加密，再使用 OWNER PGP 私鑰簽名。伺服器只收到密文與簽名，不會收到明文號碼、PGP 私鑰或私鑰密碼。</p>
+      <div className="admin-inline-form">
+        <div className="admin-form-grid">
+          <label>期號
+            <input value={manualRound} onChange={event => setManualRound(event.target.value)} inputMode="numeric" placeholder="例如 20261223001" />
+          </label>
+          <label>開獎日期（台北時間）
+            <input type="date" value={manualDate} onChange={event => setManualDate(event.target.value)} />
+          </label>
+          {manualMainNumbers.map((value, index) => <label key={index}>平码 {index + 1}
+            <input type="number" min="1" max="49" value={value} onChange={event => setManualMainNumbers(current => current.map((item, i) => i === index ? event.target.value : item))} placeholder="01–49" />
+          </label>)}
+          <label>特码
+            <input type="number" min="1" max="49" value={manualSpecialNumber} onChange={event => setManualSpecialNumber(event.target.value)} placeholder="01–49" />
+          </label>
+          <label className="wide">OWNER PGP 私鑰檔（只在本機瀏覽器讀取）
+            <input type="file" accept=".asc,.pgp,.gpg,.key,text/plain" onChange={event => setOwnerPrivateKeyFile(event.target.files?.[0] ?? null)} />
+          </label>
+          <label className="wide">PGP 私鑰密碼（只在本機使用）
+            <input type="password" autoComplete="off" value={ownerPassphrase} onChange={event => setOwnerPassphrase(event.target.value)} placeholder="如私鑰沒有密碼可留空" />
+          </label>
+        </div>
+        <p className="admin-dashboard-note">簽名完成後會自動填入下方的加密 manifest 欄位；正式提交前仍可檢視期號、台北時間與 Commitment。請勿在共用或不可信任的電腦操作。</p>
+        <button className="admin-action-button" type="button" onClick={() => void generateEncryptedManifest()} disabled={generatingManifest || busy || !manualRound.trim() || !manualDate || !ownerPrivateKeyFile}>
+          {generatingManifest ? "正在本機加密與簽名…" : "本機加密七個號碼並產生 OWNER 簽名檔"}
+        </button>
+      </div>
     </section>
 
     <section className="admin-dashboard-panel">
