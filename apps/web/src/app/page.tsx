@@ -164,7 +164,7 @@ export default function HomePage() {
     const update = () => {
       const current = new Date();
       setNow(current);
-      const target = scheduledDraw ? Date.parse(scheduledDraw.scheduledAt) : nextDrawAt(current);
+      const target = scheduledDraw?.status === "scheduled" ? Date.parse(scheduledDraw.scheduledAt) : nextDrawAt(current);
       setCountdown(Math.max(0, target - current.getTime()));
     };
     update();
