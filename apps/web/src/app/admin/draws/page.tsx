@@ -38,6 +38,8 @@ export default function AdminDrawsPage() {
   const [notice, setNotice] = useState("");
   const [manualRound, setManualRound] = useState("");
   const [manualDate, setManualDate] = useState("");
+  const [manualSupersedesVersion, setManualSupersedesVersion] = useState("");
+  const [manualCorrectionReason, setManualCorrectionReason] = useState("");
   const [manualMainNumbers, setManualMainNumbers] = useState<string[]>(["", "", "", "", "", ""]);
   const [manualSpecialNumber, setManualSpecialNumber] = useState("");
   const [ownerPrivateKeyFile, setOwnerPrivateKeyFile] = useState<File | null>(null);
@@ -112,6 +114,14 @@ export default function AdminDrawsPage() {
 
       const nonceBytes = crypto.getRandomValues(new Uint8Array(32));
       const nonce = bytesToHex(nonceBytes);
+      const supersedesVersion = manualSupersedesVersion.trim() ? Number(manualSupersedesVersion) : null;
+      if (supersedesVersion !== null && (!Number.isInteger(supersedesVersion) || supersedesVersion < 1)) {
+        throw new Error("更正時必須輸入有效的目前正式版本號。");
+      }
+      if (supersedesVersion !== null && manualCorrectionReason.trim().length < 8) {
+        throw new Error("更正原因至少需要 8 個字元。");
+      }
+      const releaseVersion = supersedesVersion === null ? 1 : supersedesVersion + 1;
       const payload = { round, mainNumbers, specialNumber, nonce };
       const commitmentPayload = { project: "LUCKYCHAIN-PLAN-B", ...payload };
       const commitmentDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(commitmentPayload))));
@@ -142,6 +152,8 @@ export default function AdminDrawsPage() {
         schema: "planb.draw.v1",
         project: "LUCKYCHAIN-PLAN-B",
         round,
+        releaseVersion,
+        supersedesVersion,
         releaseAt,
         commitment: { algorithm: "SHA-256", value: commitment },
         envelope: {
@@ -165,7 +177,8 @@ export default function AdminDrawsPage() {
       setRound(round);
       setReleaseAt(releaseAt);
       setCommitment(commitment);
-      setNotice("已在本機完成隨機數、AES-GCM 加密、RSA-OAEP 封裝及 OWNER PGP 簽名。明文號碼、私鑰與密碼沒有傳送到伺服器；請再核對期號與時間後提交加密檔。");
+      setNotice((supersedesVersion === null ? "初始開獎版本" : "更正版本 V" + releaseVersion + "（取代 V" + supersedesVersion + "）") +
+        "已在本機完成隨機數、AES-GCM 加密、RSA-OAEP 封裝及 OWNER PGP 簽名。明文號碼、私鑰與密碼沒有傳送到伺服器；請再核對期號與時間後提交加密檔。");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "本機產生加密開獎檔失敗");
     } finally {
@@ -202,8 +215,13 @@ export default function AdminDrawsPage() {
     setBusy(true); setError(""); setNotice("");
     try {
       const manifest = JSON.parse(manifestText);
-      const data = await request("/api/v1/admin/draws", {
-        method: "POST", body: JSON.stringify({ manifest })
+      const correctionFromVersion = Number(manifest.supersedesVersion || 0);
+      const endpoint = correctionFromVersion > 0
+        ? "/api/v1/admin/draws/" + encodeURIComponent(String(manifest.round)) + "/corrections"
+        : "/api/v1/admin/draws";
+      const data = await request(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ manifest, reason: correctionFromVersion > 0 ? manualCorrectionReason.trim() : undefined })
       });
       setNotice(data.message || "已加入 SoftHSM 開獎佇列。");
       setManifestText(""); setFileName(""); setRound(""); setReleaseAt(""); setCommitment("");
@@ -236,6 +254,12 @@ export default function AdminDrawsPage() {
           </label>
           <label>開獎日期（台北時間）
             <input type="date" value={manualDate} onChange={event => setManualDate(event.target.value)} />
+          </label>
+          <label>更正版本（非更正請留空）
+            <input type="number" min="1" value={manualSupersedesVersion} onChange={event => setManualSupersedesVersion(event.target.value)} placeholder="例如 1，代表建立 V2" />
+          </label>
+          <label>更正原因（至少 8 字）
+            <input value={manualCorrectionReason} onChange={event => setManualCorrectionReason(event.target.value)} placeholder="只在更正版本時填寫" />
           </label>
           {manualMainNumbers.map((value, index) => <label key={index}>平码 {index + 1}
             <input type="number" min="1" max="49" value={value} onChange={event => setManualMainNumbers(current => current.map((item, i) => i === index ? event.target.value : item))} placeholder="01–49" />
