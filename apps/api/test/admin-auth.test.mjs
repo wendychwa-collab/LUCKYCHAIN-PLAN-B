@@ -21,8 +21,8 @@ function totp(secret, offset = 0) {
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(step));
   const digest = createHmac("sha1", decodeBase32(secret)).update(counter).digest();
-  const offset = digest[digest.length - 1] & 15;
-  const binary = ((digest[offset] & 127) << 24) | ((digest[offset + 1] & 255) << 16) | ((digest[offset + 2] & 255) << 8) | (digest[offset + 3] & 255);
+  const offsetByte = digest[digest.length - 1] & 15;
+  const binary = ((digest[offsetByte] & 127) << 24) | ((digest[offsetByte + 1] & 255) << 16) | ((digest[offsetByte + 2] & 255) << 8) | (digest[offsetByte + 3] & 255);
   return String(binary % 1_000_000).padStart(6, "0");
 }
 function makeRequest(path, method = "GET", payload = {}, cookie = "") {
