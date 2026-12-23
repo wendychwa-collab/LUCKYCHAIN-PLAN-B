@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, createHash, timingSafeEqual, createHmac, scrypt } from "node:crypto";
+import { randomBytes, randomUUID, createHash, timingSafeEqual, createHmac, scrypt, createCipheriv, createDecipheriv } from "node:crypto";
 import { promisify } from "node:util";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -41,6 +41,25 @@ function locked(task) {
   return result;
 }
 function sha(value) { return createHash("sha256").update(String(value)).digest("hex"); }
+function encryptionKey() {
+  const encoded = String(process.env.PLANB_ADMIN_ENCRYPTION_KEY || "");
+  const key = Buffer.from(encoded, "base64url");
+  if (key.length !== 32) throw new Error("PLANB_ADMIN_ENCRYPTION_KEY must be a base64url-encoded 32-byte key");
+  return key;
+}
+function encryptSecret(secret) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
+  return [iv, cipher.getAuthTag(), encrypted].map(value => value.toString("base64url")).join(".");
+}
+function decryptSecret(encoded) {
+  const [ivText, tagText, dataText] = String(encoded || "").split(".");
+  if (!ivText || !tagText || !dataText) throw new Error("Encrypted MFA secret is invalid");
+  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivText, "base64url"));
+  decipher.setAuthTag(Buffer.from(tagText, "base64url"));
+  return Buffer.concat([decipher.update(Buffer.from(dataText, "base64url")), decipher.final()]).toString("utf8");
+}
 function safeEqual(a, b) {
   const left = Buffer.from(String(a));
   const right = Buffer.from(String(b));
@@ -199,15 +218,18 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     const input = await body(req);
     const username = String(input.username || "").trim().toLowerCase();
     const key = `${req.socket.remoteAddress || "unknown"}:${username}`;
-    const attempt = loginAttempts.get(key);
-    if (attempt && attempt.until > Date.now()) { message(res, send, 429, "登入嘗試過多，請稍後再試。"); return true; }
+    const now = Date.now();
+    let attempt = loginAttempts.get(key);
+    if (attempt?.lockedUntil > now) { message(res, send, 429, "登入嘗試過多，帳號暫時鎖定 15 分鐘。"); return true; }
+    if (!attempt || now - attempt.windowStartedAt > 15 * 60 * 1000) attempt = { count: 0, windowStartedAt: now, lockedUntil: 0 };
     const state = await loadState();
     await ensureOwner(state);
     const admin = state.admins.find(item => item.username === username);
     const valid = admin && admin.active && await verifyPassword(String(input.password || ""), admin.password_hash);
     if (!valid) {
-      const next = (attempt?.count || 0) + 1;
-      loginAttempts.set(key, { count: next, until: next >= 5 ? Date.now() + 15 * 60 * 1000 : Date.now() + 60 * 1000 });
+      attempt.count += 1;
+      if (attempt.count >= 5) attempt.lockedUntil = Date.now() + 15 * 60 * 1000;
+      loginAttempts.set(key, attempt);
       audit(state, null, "auth.login.failed", { username: username.slice(0, 48) });
       await saveState(state);
       message(res, send, 401, "帳號或密碼不正確，或帳號已停用。"); return true;
@@ -273,15 +295,16 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
       let factor = state.factors.find(item => item.adminId === found.admin.id && !item.verifiedAt);
       if (!factor) {
         const secret = base32Encode(randomBytes(20));
-        factor = { id: randomUUID(), adminId: found.admin.id, kind: "totp", label: String(input.label || "管理員驗證器").slice(0, 80), secret, createdAt: Date.now(), verifiedAt: null, lastUsedStep: -1 };
+        factor = { id: randomUUID(), adminId: found.admin.id, kind: "totp", label: String(input.label || "管理員驗證器").slice(0, 80), secretCiphertext: encryptSecret(secret), createdAt: Date.now(), verifiedAt: null, lastUsedStep: -1 };
         state.factors.push(factor);
       }
       const issuer = "TaiwanLottoAdmin";
       const account = encodeURIComponent(found.admin.username);
-      const otpauthUri = `otpauth://totp/${issuer}:${account}?secret=${factor.secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
+      const secret = decryptSecret(factor.secretCiphertext);
+      const otpauthUri = `otpauth://totp/${issuer}:${account}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
       audit(state, found.admin, "mfa.enrollment.started");
       await saveState(state);
-      return response(res, send, 200, { factorId: factor.id, secret: factor.secret, otpauthUri, instructions: "在 Google Authenticator 或 Microsoft Authenticator 中新增帳戶，選擇手動輸入設定金鑰，輸入此密鑰後再填入 App 顯示的六位數代碼。" });
+      return response(res, send, 200, { factorId: factor.id, secret, otpauthUri, instructions: "在 Google Authenticator 或 Microsoft Authenticator 中新增帳戶，選擇手動輸入設定金鑰，輸入此密鑰後再填入 App 顯示的六位數代碼。" });
     });
   }
 
@@ -293,13 +316,19 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
       if (!found) { message(res, send, 401, "登入狀態已失效。"); return true; }
       const factor = state.factors.find(item => item.id === String(input.factorId || "") && item.adminId === found.admin.id);
       if (!factor) { message(res, send, 404, "找不到待驗證的 MFA 裝置。"); return true; }
-      const step = verifyTotp(factor.secret, input.code, factor.lastUsedStep ?? -1);
+      const step = verifyTotp(decryptSecret(factor.secretCiphertext), input.code, factor.lastUsedStep ?? -1);
       if (step === null) { audit(state, found.admin, "mfa.verification.failed"); await saveState(state); message(res, send, 401, "驗證碼不正確或已使用，請輸入最新代碼。"); return true; }
-      factor.verifiedAt = Date.now(); factor.lastUsedStep = step;
+      factor.lastUsedStep = step;
+      found.session.mfaVerifiedAt = Date.now();
+      if (factor.verifiedAt) {
+        audit(state, found.admin, "mfa.login.verified", { factorId: factor.id });
+        await saveState(state);
+        return response(res, send, 200, { message: "MFA 驗證成功。" });
+      }
+      factor.verifiedAt = Date.now();
       const recoveryCodes = Array.from({ length: 10 }, () => randomBytes(5).toString("hex").toUpperCase());
       state.recoveryCodes = state.recoveryCodes.filter(item => item.adminId !== found.admin.id);
       for (const code of recoveryCodes) state.recoveryCodes.push({ id: randomUUID(), adminId: found.admin.id, codeHash: sha(code), usedAt: null });
-      found.session.mfaVerifiedAt = Date.now();
       audit(state, found.admin, "mfa.enabled", { factorId: factor.id });
       await saveState(state);
       return response(res, send, 200, { recoveryCodes });
