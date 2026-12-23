@@ -14,6 +14,27 @@ CREATE TABLE IF NOT EXISTS draw_rounds (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE OR REPLACE FUNCTION planb_valid_number_set(values SMALLINT[], expected_count INTEGER)
+RETURNS BOOLEAN
+LANGUAGE SQL
+IMMUTABLE
+AS $
+  SELECT COALESCE(
+    cardinality(values) = expected_count
+    AND (SELECT count(DISTINCT n) = expected_count AND min(n) >= 1 AND max(n) <= 49 FROM unnest(values) AS n),
+    FALSE
+  );
+$;
+
+CREATE OR REPLACE FUNCTION planb_reject_immutable_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $
+BEGIN
+  RAISE EXCEPTION 'Rows in % are immutable; insert a correction or compensating entry instead', TG_TABLE_NAME;
+END;
+$;
+
 -- Each published release is append-only. A correction inserts version N+1;
 -- it never overwrites the earlier published numbers.
 CREATE TABLE IF NOT EXISTS draw_release_versions (
@@ -29,15 +50,14 @@ CREATE TABLE IF NOT EXISTS draw_release_versions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (round_id, version),
   UNIQUE (id, round_id),
-  CHECK (cardinality(main_numbers) = 6),
-  CHECK (special_number BETWEEN 1 AND 49),
-  CHECK (array_position(main_numbers, 0) IS NULL)
+  CHECK (planb_valid_number_set(main_numbers, 6)),
+  CHECK (special_number BETWEEN 1 AND 49 AND NOT (special_number = ANY(main_numbers)))
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS draw_release_one_initial_version
   ON draw_release_versions(round_id) WHERE version = 1;
 
-CREATE TABLE IF NOT EXISTS draw_audit_events (
+CREATE TRIGGER draw_release_versions_immutable\nBEFORE UPDATE OR DELETE ON draw_release_versions\nFOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();\n\nCREATE TABLE IF NOT EXISTS draw_audit_events (
   id UUID PRIMARY KEY,
   round_id TEXT NOT NULL REFERENCES draw_rounds(round_id),
   release_version INTEGER,
@@ -64,8 +84,8 @@ CREATE TABLE IF NOT EXISTS draw_tickets (
   payment_chain_id BIGINT NOT NULL,
   payment_verified_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CHECK (cardinality(main_numbers) = 6),
-  CHECK (special_number BETWEEN 1 AND 49)
+  CHECK (planb_valid_number_set(main_numbers, 6)),
+  CHECK (special_number BETWEEN 1 AND 49 AND NOT (special_number = ANY(main_numbers)))
 );
 
 CREATE INDEX IF NOT EXISTS draw_tickets_wallet_history
@@ -102,7 +122,7 @@ CREATE TABLE IF NOT EXISTS prize_ledger_entries (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS prize_ledger_ticket_history
+CREATE TRIGGER ticket_reconciliations_immutable\nBEFORE UPDATE OR DELETE ON ticket_reconciliations\nFOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();\n\nCREATE TRIGGER prize_ledger_entries_immutable\nBEFORE UPDATE OR DELETE ON prize_ledger_entries\nFOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();\n\nCREATE INDEX IF NOT EXISTS prize_ledger_ticket_history
   ON prize_ledger_entries(ticket_id, created_at, id);
 
 CREATE TABLE IF NOT EXISTS draw_reconciliation_jobs (
