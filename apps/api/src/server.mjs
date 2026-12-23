@@ -504,6 +504,9 @@ const server = createServer(async (req, res) => {
       const draws = [];
       for (const item of state.draws) {
         const released = item.status === "completed" ? await readReleased(item.round, item.releaseVersion || 1) : null;
+        if (item.status === "completed" && !released) {
+          throw new Error("Completed OWNER draw is missing its immutable release record");
+        }
         draws.push({
           round: item.round, commitment: item.commitment, scheduledAt: item.scheduledAt,
           status: released ? "completed" : item.status, releaseVersion: Number(item.releaseVersion || 1),
