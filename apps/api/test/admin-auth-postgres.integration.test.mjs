@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { randomUUID, scryptSync } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -91,10 +92,14 @@ test("real admin JSON import, normalized persistence, save and reconnect preserv
   const recoveryId = randomUUID();
   const sessionId = randomUUID();
   const auditId = randomUUID();
+  const ownerPassword = "Synthetic-Owner-Password-2026!";
+  const ownerSalt = "synthetic-owner-salt-2026";
+  const ownerDerived = scryptSync(ownerPassword, ownerSalt, 64, { N: 32768, r: 8, p: 1, maxmem: 128 * 1024 * 1024 });
+  const ownerPasswordHash = `scrypt$32768$8$1${ownerSalt}${ownerDerived.toString("hex")}`;
   const fixture = {
     admins: [{
       id: adminId, username: "synthetic-owner-" + adminId.slice(0, 8),
-      display_name: "Synthetic Owner", password_hash: "scrypt$32768$8$1$synthetic-salt$synthetic-hash",
+      display_name: "Synthetic Owner", password_hash: ownerPasswordHash,
       active: true, must_change_password: false, roles: ["owner", "system_admin"],
       created_at: "2026-01-02T03:04:05.000Z"
     }],
@@ -139,6 +144,19 @@ test("real admin JSON import, normalized persistence, save and reconnect preserv
   assert.equal(imported.recoveryCodes, 1);
   assert.equal(imported.auditEvents, 1);
 
+  const importedRows = await pool.query(`
+    SELECT
+      (SELECT COUNT(*) FROM planb_admin_accounts WHERE admin_id=$1) AS accounts,
+      (SELECT COUNT(*) FROM planb_admin_roles WHERE admin_id=$1) AS roles,
+      (SELECT COUNT(*) FROM planb_admin_mfa_factors WHERE admin_id=$1) AS factors,
+      (SELECT COUNT(*) FROM planb_admin_recovery_codes WHERE admin_id=$1) AS recovery_codes,
+      (SELECT COUNT(*) FROM planb_admin_sessions WHERE admin_id=$1) AS sessions,
+      (SELECT COUNT(*) FROM planb_admin_audit_events WHERE actor_admin_id=$1) AS audit_events
+  `, [adminId]);
+  assert.deepEqual(importedRows.rows[0], {
+    accounts: "1", roles: "2", factors: "1", recovery_codes: "1", sessions: "1", audit_events: "1"
+  }, "JSON import must populate every normalized administrator table");
+
   const loaded = await store.loadState();
   assert.equal(loaded.ownerAdminId, adminId);
   assert.equal(loaded.admins[0].password_hash, fixture.admins[0].password_hash);
@@ -152,11 +170,71 @@ test("real admin JSON import, normalized persistence, save and reconnect preserv
   await store.saveState(loaded);
   await store.close();
 
+  const adminModuleUrl = new URL("../src/admin-auth.mjs", import.meta.url).href;
+  const childEnv = {
+    ...process.env,
+    DATABASE_URL: databaseUrl,
+    PLANB_ADMIN_AUTH_STORE: "postgres",
+    PLANB_ADMIN_AUTH_MODULE_URL: adminModuleUrl,
+    PLANB_TEST_OWNER_USERNAME: fixture.admins[0].username,
+    PLANB_TEST_OWNER_PASSWORD: ownerPassword,
+    NODE_ENV: "test"
+  };
+  const loginScript = `
+    const { handleAdminAuthRoute } = await import(process.env.PLANB_ADMIN_AUTH_MODULE_URL);
+    let response;
+    const req = { method: "POST", headers: {}, socket: { remoteAddress: "127.0.0.1" } };
+    const res = { setHeader() {} };
+    await handleAdminAuthRoute(req, res, new URL("http://localhost/api/v1/admin/auth/login"),
+      (_res, status, data) => { response = { status, data }; },
+      async () => ({ username: process.env.PLANB_TEST_OWNER_USERNAME, password: process.env.PLANB_TEST_OWNER_PASSWORD }));
+    if (response?.status !== 200 || response.data?.mfaRequired !== true) {
+      throw new Error("PostgreSQL-backed application login failed: " + JSON.stringify(response));
+    }
+    process.stdout.write(JSON.stringify({ login: "ok", mfaRequired: response.data.mfaRequired }));
+    process.exit(0);
+  `;
+  const loginOutput = execFileSync(process.execPath, ["--input-type=module", "-e", loginScript], {
+    env: childEnv, encoding: "utf8", timeout: 30000
+  });
+  assert.deepEqual(JSON.parse(loginOutput), { login: "ok", mfaRequired: true });
+
+  const restartScript = `
+    const { handleAdminAuthRoute } = await import(process.env.PLANB_ADMIN_AUTH_MODULE_URL);
+    let response;
+    const req = { method: "GET", headers: {}, socket: { remoteAddress: "127.0.0.1" } };
+    const res = { setHeader() {} };
+    await handleAdminAuthRoute(req, res, new URL("http://localhost/api/v1/admin/bootstrap/status"),
+      (_res, status, data) => { response = { status, data }; }, async () => ({}));
+    if (response?.status !== 200 || response.data?.initialized !== true) {
+      throw new Error("Post-restart application could not read the existing Owner state: " + JSON.stringify(response));
+    }
+    process.stdout.write(JSON.stringify({ restartedProcess: "ok", initialized: response.data.initialized }));
+    process.exit(0);
+  `;
+  const restartOutput = execFileSync(process.execPath, ["--input-type=module", "-e", restartScript], {
+    env: childEnv, encoding: "utf8", timeout: 30000
+  });
+  assert.deepEqual(JSON.parse(restartOutput), { restartedProcess: "ok", initialized: true });
+
   const reopened = createAdminAuthPostgresStore({ databaseUrl });
   const afterRestart = await reopened.loadState();
   assert.equal(afterRestart.ownerAdminId, adminId);
   assert.equal(afterRestart.sessions[0].tokenHash, fixture.sessions[0].tokenHash);
-  assert.equal(afterRestart.audit[0].action, "owner.synthetic.after-save");
+  assert.equal(afterRestart.audit[0].action, "auth.login.success");
+  assert.ok(afterRestart.audit.some(event => event.action === "owner.synthetic.after-save"));
+  const persistedRows = await pool.query(`
+    SELECT
+      (SELECT COUNT(*) FROM planb_admin_accounts WHERE admin_id=$1) AS accounts,
+      (SELECT COUNT(*) FROM planb_admin_roles WHERE admin_id=$1) AS roles,
+      (SELECT COUNT(*) FROM planb_admin_mfa_factors WHERE admin_id=$1) AS factors,
+      (SELECT COUNT(*) FROM planb_admin_recovery_codes WHERE admin_id=$1) AS recovery_codes,
+      (SELECT COUNT(*) FROM planb_admin_sessions WHERE admin_id=$1) AS sessions,
+      (SELECT COUNT(*) FROM planb_admin_audit_events WHERE actor_admin_id=$1) AS audit_events
+  `, [adminId]);
+  assert.deepEqual(persistedRows.rows[0], {
+    accounts: "1", roles: "2", factors: "1", recovery_codes: "1", sessions: "2", audit_events: "3"
+  }, "application writes must atomically keep normalized tables in sync");
   const idempotent = await reopened.importLegacyJson(file);
   assert.equal(idempotent.alreadyImported, true, "same source hash is an idempotent no-op");
   const changedFile = join(dir, "admin-auth-changed.json");
