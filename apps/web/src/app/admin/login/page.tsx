@@ -199,11 +199,11 @@ export default function AdminLoginPage() {
             </button>
           </form>
 
-          <button type="button" className="admin-small-button" disabled={busy} onClick={() => void requestOwnerRecovery()}>
-            {busy ? "正在處理…" : "Owner 忘記密碼？寄送緊急恢復連結"}
+          <button type="button" className="admin-small-button" disabled>
+            Owner 郵件恢復服務尚未配置；請妥善保存一次性恢復碼。
           </button>
           <div className="admin-login-note">
-            開發環境可在尚未綁定 MFA 時完成初次密碼流程；正式環境必須先完成 TOTP 綁定與驗證，才能進入營運後台。綁定後登入須通過第二階段驗證；如無法使用驗證器，可使用尚未消耗的恢復碼。
+            所有環境的管理員首次登入都必須先更改初始密碼，再完成 TOTP 綁定與驗證，才能進入營運後台。後續登入須通過第二階段驗證；如無法使用驗證器，可使用尚未消耗的恢復碼。
           </div>
           <div className="admin-auth-foot"><span>SESSION</span><b>HttpOnly · Secure in production · 8 hours</b></div>
         </div>

@@ -106,7 +106,7 @@ export default function AdminSecurityPage() {
       <section className="admin-intro">
         <div className="admin-eyebrow">CONTROL ROOM / SECURITY SETTINGS</div>
         <h1>管理員安全設定</h1>
-        <p>正式環境必須先完成 MFA 綁定才能進入營運功能。啟用後，每次登入都需要第二階段驗證，管理 Session 的 MFA 時效為 15 分鐘。</p>
+        <p>所有環境都必須先完成 MFA 綁定才能進入營運功能。啟用後，每次登入都需要第二階段驗證；涉及 Owner 權限管理的操作要求最近 15 分鐘內完成 MFA。</p>
       </section>
 
 
