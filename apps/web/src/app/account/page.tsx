@@ -108,8 +108,8 @@ export default function AccountPage() {
           </section>
 
           <section className="wallet-panel wallet-purchases-panel">
-            <div className="wallet-panel-heading"><div><span className="wallet-kicker">PURCHASE HISTORY</span><h2>投注及購買交易紀錄</h2></div><span className="wallet-status is-connected">{summary?.purchaseCount ?? 0} 筆</span></div>
-            {loading ? <p className="wallet-intro">正在讀取交易紀錄…</p> : !summary?.purchases?.length ? <p className="wallet-intro">目前沒有已驗證的投注付款紀錄。完成測試網付款後，注單及交易哈希會顯示在這裡。</p> : (
+            <div className="wallet-panel-heading"><div><span className="wallet-kicker">PURCHASE HISTORY</span><h2>投注及購買交易紀錄</h2></div><span className="wallet-status is-connected">{summary?.purchases?.length ?? 0} 筆</span></div>
+            {loading ? <p className="wallet-intro">正在讀取交易紀錄…</p> : !summary?.purchases?.length ? <p className="wallet-intro">目前沒有已驗證的投注付款紀錄。完成測試網付款後，完整注單編號、鏈路哈希及付款時間會顯示在這裡。</p> : (
               <div className="wallet-purchase-list">
                 {summary.purchases.map(purchase => <article className="wallet-purchase-item" key={purchase.ticketId}>
                   <div className="wallet-purchase-top"><strong>投注紀錄</strong><span>已驗證付款</span></div>
