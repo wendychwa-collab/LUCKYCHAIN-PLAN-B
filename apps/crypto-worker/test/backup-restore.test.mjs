@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { restoreArchiveSafely, validateArchive, validateArchiveEntries } from "../api/src/backup-archive.mjs";
+import { restoreArchiveSafely, validateArchive, validateArchiveEntries } from "../../api/src/backup-archive.mjs";
 
 function runTar(args, input = null, collectStdout = false) {
   return new Promise((resolvePromise, reject) => {
