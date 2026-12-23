@@ -104,6 +104,7 @@ export async function createPostgresStore({
       );
       if (!result.rowCount) throw new Error("PostgreSQL application state update failed");
 
+      const persistedRoundIds = new Set();
       for (const draw of state.draws || []) {
         if (!draw.round || !Number.isFinite(Date.parse(draw.scheduledAt || ""))) continue;
         await client.query(
@@ -116,6 +117,7 @@ export async function createPostgresStore({
              updated_at = now()`,
           [String(draw.round), draw.scheduledAt, draw.status === "completed" ? "released" : "scheduled", Number(draw.releaseVersion || 1)]
         );
+        persistedRoundIds.add(String(draw.round));
       }
 
       for (const ticket of state.tickets || []) {
@@ -128,7 +130,8 @@ export async function createPostgresStore({
             ticket.mainNumbers.includes(ticket.specialNumber)) continue;
         const wallet = String(payment.wallet || "legacy-unbound").toLowerCase();
         const txHash = String(payment.txHash || ("legacy:" + ticketId)).toLowerCase();
-        const paidAt = ticket.createdAt || payment.verifiedAt || new Date().toISOString();
+        const rawPaidAt = ticket.createdAt || payment.verifiedAt || "";
+        const paidAt = Number.isFinite(Date.parse(rawPaidAt)) ? new Date(rawPaidAt).toISOString() : new Date().toISOString();
         await client.query(
           `INSERT INTO draw_tickets(
             ticket_id,wallet_address,round_id,main_numbers,special_number,stake_atomic,currency_code,
@@ -136,7 +139,7 @@ export async function createPostgresStore({
           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14)
           ON CONFLICT (ticket_id) DO NOTHING`,
           [
-            ticketId, wallet, ticket.round && (state.draws || []).some(draw => String(draw.round) === String(ticket.round)) ? String(ticket.round) : null,
+            ticketId, wallet, ticket.round && persistedRoundIds.has(String(ticket.round)) ? String(ticket.round) : null,
             ticket.mainNumbers || [], ticket.specialNumber,
             String(payment.amountWei || "0"), String(payment.currency || "unknown"),
             JSON.stringify(ticket.oddsSnapshot || { status: "payout-odds-not-configured" }),
