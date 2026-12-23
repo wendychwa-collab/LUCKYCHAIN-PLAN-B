@@ -433,6 +433,15 @@ export async function createPostgresStore({
     return result.rows[0]?.release_record || null;
   }
 
+  async function getCurrentReleaseVersion(round) {
+    const result = await pool.query(
+      "SELECT current_release_version FROM draw_rounds WHERE round_id = $1",
+      [String(round)]
+    );
+    const value = result.rows[0]?.current_release_version;
+    return value == null ? null : Number(value);
+  }
+
   async function reconcileRound(round, version, releaseRecord) {
     const client = await pool.connect();
     try {
@@ -623,6 +632,7 @@ export async function createPostgresStore({
     getLatestPrizeRule,
     createPrizeRuleVersion,
     getReleaseRecord,
+    getCurrentReleaseVersion,
     appendAudit,
     importQueueFiles,
     restoreQueuedFiles,
