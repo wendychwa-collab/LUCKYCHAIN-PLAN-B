@@ -216,6 +216,40 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
     await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({}));
     assert.equal(res.status, 403);
 
+    // A forged "owner" role must not grant root access: only state.ownerAdminId is canonical.
+    const editorId = res.data.administrator.id;
+    const statePath = join(dir, "auth.json");
+    const persisted = JSON.parse(await readFile(statePath, "utf8"));
+    const editor = persisted.admins.find(item => item.id === editorId);
+    editor.roles = ["owner"];
+    const editorToken = "synthetic-editor-token-with-forged-owner-role";
+    persisted.sessions.push({
+      id: "synthetic-editor-session",
+      adminId: editorId,
+      tokenHash: createHash("sha256").update(editorToken).digest("hex"),
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 60 * 60 * 1000,
+      mfaVerifiedAt: Date.now()
+    });
+    await writeFile(statePath, JSON.stringify(persisted), "utf8");
+    const editorCookie = "__Host-planb_admin_session=" + editorToken;
+
+    req = makeRequest("/api/v1/admin/manual-special-signer/access", "GET", {}, editorCookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({}));
+    assert.equal(res.status, 200);
+    assert.equal(res.data.isOwner, false, "a role label cannot impersonate the canonical Owner");
+
+    req = makeRequest("/api/v1/admin/owner/status", "GET", {}, editorCookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({}));
+    assert.equal(res.status, 403);
+
+    req = makeRequest("/api/v1/admin/users", "GET", {}, editorCookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({}));
+    assert.equal(res.status, 403);
+
 
     req = makeRequest("/api/v1/admin/users");
     res = makeResponse();
