@@ -48,7 +48,7 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
     const releaseAtDate = new Date(releaseDate + "T21:00:00+08:00");
     assert.ok(releaseAtDate.getTime() > Date.now(), "test release must be in the future");
     const releaseAt = releaseAtDate.toISOString();
-    run(process.execPath, ["--import", testClockPath, "scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
+    run(process.execPath, ["--import", join(process.cwd(), "test", "test-clock-now-only.mjs"), "scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
       env: { ...env, OWNER_TEST: "1", PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 3500) }
     });
     const queuedManifest = JSON.parse(await readFile(manifestPath, "utf8"));
