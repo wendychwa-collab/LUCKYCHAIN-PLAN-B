@@ -87,40 +87,6 @@ test("PostgreSQL-backed API, SoftHSM and all draw views share one immutable rele
       });
       await initialStore.close();
 
-      const ownerCreatedAt = new Date().toISOString();
-      const ownerAuthState = {
-        admins: [{
-          id: ownerId,
-          username: "synthetic-owner-view",
-          display_name: "Synthetic QA Owner",
-          password_hash: "scrypt$synthetic-not-a-login-credential",
-          active: true,
-          must_change_password: false,
-          roles: ["owner", "system_admin"],
-          created_at: ownerCreatedAt
-        }],
-        sessions: [{
-          id: randomUUID(),
-          adminId: ownerId,
-          tokenHash: createHash("sha256").update(ownerSessionToken).digest("hex"),
-          createdAt: Date.now(),
-          expiresAt: Date.now() + 60 * 60 * 1000,
-          mfaVerifiedAt: Date.now()
-        }],
-        factors: [],
-        recoveryCodes: [],
-        audit: [],
-        ownerAdminId: ownerId,
-        prizePool: { mode: "manual", walletAddress: "", snapshots: [] }
-      };
-      await writeFile(adminAuthFile, JSON.stringify(ownerAuthState), { mode: 0o600 });
-      const adminStore = createAdminAuthPostgresStore({ databaseUrl: scopedDatabaseUrl });
-      try {
-        const imported = await adminStore.importLegacyJson(adminAuthFile);
-        assert.equal(imported.imported, true);
-      } finally {
-        await adminStore.close();
-      }
 
       run("bash", ["scripts/provision-softhsm.sh"]);
       run(process.execPath, ["scripts/generate-test-owner.mjs", keysDir]);
@@ -142,6 +108,44 @@ test("PostgreSQL-backed API, SoftHSM and all draw views share one immutable rele
       const releaseAtDate = new Date(releaseDate + "T21:00:00+08:00");
       assert.ok(releaseAtDate.getTime() > Date.now(), "test release must be in the future");
       const releaseAt = releaseAtDate.toISOString();
+
+      // The API process uses an accelerated clock near releaseAt; seed the
+      // synthetic Owner MFA timestamp against that same clock.
+      const ownerClockStart = releaseAtDate.getTime() - 15000;
+      const ownerCreatedAt = new Date(ownerClockStart).toISOString();
+      const ownerAuthState = {
+        admins: [{
+          id: ownerId,
+          username: "synthetic-owner-view",
+          display_name: "Synthetic QA Owner",
+          password_hash: "scrypt$synthetic-not-a-login-credential",
+          active: true,
+          must_change_password: false,
+          roles: ["owner", "system_admin"],
+          created_at: ownerCreatedAt
+        }],
+        sessions: [{
+          id: randomUUID(),
+          adminId: ownerId,
+          tokenHash: createHash("sha256").update(ownerSessionToken).digest("hex"),
+          createdAt: ownerClockStart,
+          expiresAt: ownerClockStart + 60 * 60 * 1000,
+          mfaVerifiedAt: ownerClockStart
+        }],
+        factors: [],
+        recoveryCodes: [],
+        audit: [],
+        ownerAdminId: ownerId,
+        prizePool: { mode: "manual", walletAddress: "", snapshots: [] }
+      };
+      await writeFile(adminAuthFile, JSON.stringify(ownerAuthState), { mode: 0o600 });
+      const adminStore = createAdminAuthPostgresStore({ databaseUrl: scopedDatabaseUrl });
+      try {
+        const imported = await adminStore.importLegacyJson(adminAuthFile);
+        assert.equal(imported.imported, true);
+      } finally {
+        await adminStore.close();
+      }
       const acceleratedEnv = {
         ...env,
         NODE_OPTIONS: "--import=" + testClockPath,
