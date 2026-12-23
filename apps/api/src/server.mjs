@@ -263,6 +263,12 @@ async function readReleased(round, version = 1) {
   const releaseVersion = Number(version || 1);
   if (!/^\d{1,32}$/.test(normalizedRound) || BigInt(normalizedRound) <= 0n ||
       !Number.isInteger(releaseVersion) || releaseVersion < 1) throw new Error("Release round or version identifier is invalid");
+  if (postgresStore) {
+    const durableRelease = await postgresStore.getReleaseRecord(normalizedRound, releaseVersion);
+    if (!durableRelease) return null;
+    await verifyReleasedRecord(durableRelease);
+    return durableRelease;
+  }
   const fileName = releaseVersion > 1
     ? normalizedRound + ".v" + releaseVersion + ".json"
     : normalizedRound + ".json";
@@ -271,14 +277,7 @@ async function readReleased(round, version = 1) {
     await verifyReleasedRecord(released);
     return released;
   } catch (error) {
-    if (error?.code === "ENOENT") {
-      if (postgresStore) {
-        const durableRelease = await postgresStore.getReleaseRecord(normalizedRound, releaseVersion);
-        if (durableRelease) await verifyReleasedRecord(durableRelease);
-        return durableRelease;
-      }
-      return null;
-    }
+    if (error?.code === "ENOENT") return null;
     throw error;
   }
 }
