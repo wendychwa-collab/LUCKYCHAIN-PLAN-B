@@ -96,6 +96,7 @@ test("real admin JSON import, normalized persistence, save and reconnect preserv
   const ownerSalt = "synthetic-owner-salt-2026";
   const ownerDerived = scryptSync(ownerPassword, ownerSalt, 64, { N: 32768, r: 8, p: 1, maxmem: 128 * 1024 * 1024 });
   const ownerPasswordHash = ["scrypt", "32768", "8", "1", ownerSalt, ownerDerived.toString("hex")].join("$");
+  const fixtureNow = Date.now();
   const fixture = {
     admins: [{
       id: adminId, username: "synthetic-owner-" + adminId.slice(0, 8),
@@ -104,12 +105,12 @@ test("real admin JSON import, normalized persistence, save and reconnect preserv
       created_at: "2026-01-02T03:04:05.000Z"
     }],
     sessions: [{ id: sessionId, adminId, tokenHash: "synthetic-session-token-hash",
-      createdAt: 1760000000000, expiresAt: 1760028800000, mfaVerifiedAt: 1760000000000 }],
+      createdAt: fixtureNow, expiresAt: fixtureNow + 60 * 60 * 1000, mfaVerifiedAt: fixtureNow }],
     factors: [{ id: factorId, adminId, kind: "totp", label: "Synthetic MFA",
-      secretCiphertext: "iv.tag.ciphertext", createdAt: 1760000000000,
-      verifiedAt: 1760000000000, lastUsedStep: 12345 }],
+      secretCiphertext: "iv.tag.ciphertext", createdAt: fixtureNow,
+      verifiedAt: fixtureNow, lastUsedStep: 12345 }],
     recoveryCodes: [{ id: recoveryId, adminId, codeHash: "synthetic-recovery-hash",
-      createdAt: 1760000000000, usedAt: null }],
+      createdAt: fixtureNow, usedAt: null }],
     audit: [{ id: auditId, at: "2026-01-02T03:05:06.000Z", actorId: adminId,
       actor: "synthetic-owner", action: "owner.synthetic.import", detail: { fixture: true } }],
     ownerAdminId: adminId,
