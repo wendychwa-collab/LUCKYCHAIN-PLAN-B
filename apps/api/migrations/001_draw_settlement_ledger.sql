@@ -144,6 +144,9 @@ FOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();
 
 CREATE INDEX IF NOT EXISTS prize_ledger_ticket_history
   ON prize_ledger_entries(ticket_id, created_at, id);
+CREATE UNIQUE INDEX IF NOT EXISTS prize_ledger_reversal_once
+  ON prize_ledger_entries(reverses_entry_id)
+  WHERE reverses_entry_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS draw_reconciliation_jobs (
   id UUID PRIMARY KEY,
