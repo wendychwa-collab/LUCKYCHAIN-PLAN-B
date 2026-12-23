@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { randomUUID, timingSafeEqual, createHash } from "node:crypto";
 import * as openpgp from "openpgp";
 import { PROJECT_ID, calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
+import { handleAdminAuthRoute } from "./admin-auth.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const port = Number(process.env.PORT || 4000);
@@ -303,6 +304,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "OPTIONS") return send(res, 204, {});
     const url = new URL(req.url || "/", "http://localhost");
+    if (await handleAdminAuthRoute(req, res, url, send, body)) return;
     if (req.method === "GET" && url.pathname === "/health") {
       const workerRequired = process.env.START_CRYPTO_WORKER === "true";
       const healthy = !workerRequired || cryptoWorkerStatus === "running";
