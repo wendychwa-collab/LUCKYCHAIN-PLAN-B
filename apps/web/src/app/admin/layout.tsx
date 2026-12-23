@@ -9,6 +9,10 @@ type GuardState = "checking" | "allowed" | "denied";
 const OWNER_ONLY_PATHS = [
   "/admin/owner",
   "/admin/users",
+  "/admin/draws",
+  "/admin/prize-pool",
+  "/admin/owner/manual-special",
+  "/admin/owner/special-fallback",
   "/admin/special-fallback/signer",
 ];
 
