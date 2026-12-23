@@ -310,21 +310,11 @@ async function enqueueManifest(manifest) {
     throw error;
   }
   const metadata = validateEncryptedManifest(manifest);
-  const state = await load();
-  if (state.draws.some((draw) => draw.round === metadata.round)) throw Object.assign(new Error("该期数已经存在"), { statusCode: 409 });
-  if (postgresStore) await postgresStore.saveQueuedManifest(metadata.round, manifest);
-  await mkdir(queueDir, { recursive: true, mode: 0o700 });
-  const target = join(queueDir, metadata.round + ".json");
-  const temp = target + ".tmp-" + process.pid + "-" + Date.now();
-  await writeFile(temp, JSON.stringify(manifest, null, 2), { flag: "wx", mode: 0o600 });
-  try {
-    await link(temp, target);
-  } catch (error) {
-    if (error?.code === "EEXIST") throw Object.assign(new Error("该期数已经进入开奖队列"), { statusCode: 409 });
-    throw error;
-  } finally {
-    await unlink(temp).catch(() => {});
+  const originalState = await load();
+  if (originalState.draws.some((draw) => draw.round === metadata.round)) {
+    throw Object.assign(new Error("该期数已经存在"), { statusCode: 409 });
   }
+
   const draw = {
     round: metadata.round,
     commitment: metadata.commitment,
@@ -332,14 +322,33 @@ async function enqueueManifest(manifest) {
     status: "scheduled",
     createdAt: new Date().toISOString()
   };
-  state.draws.unshift(draw);
+  const nextState = structuredClone(originalState);
+  nextState.draws.unshift(draw);
+  await mkdir(queueDir, { recursive: true, mode: 0o700 });
+  const target = join(queueDir, metadata.round + ".json");
+  const temp = target + ".tmp-" + process.pid + "-" + Date.now();
+  await writeFile(temp, JSON.stringify(manifest, null, 2), { flag: "wx", mode: 0o600 });
+  let stateSaved = false;
+  let queueSaved = false;
   try {
-    await save(state);
+    await save(nextState);
+    stateSaved = true;
+    if (postgresStore) {
+      await postgresStore.saveQueuedManifest(metadata.round, manifest);
+      queueSaved = true;
+    }
+    await link(temp, target);
+    return draw;
   } catch (error) {
-    await unlink(target).catch(() => {});
+    if (queueSaved) await postgresStore.rejectQueuedManifest(metadata.round).catch(() => {});
+    if (stateSaved) await save(originalState).catch(() => {});
+    if (error?.code === "EEXIST") {
+      throw Object.assign(new Error("该期数已经进入开奖队列"), { statusCode: 409 });
+    }
     throw error;
+  } finally {
+    await unlink(temp).catch(() => {});
   }
-  return draw;
 }
 
 const server = createServer(async (req, res) => {
