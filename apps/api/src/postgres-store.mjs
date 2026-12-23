@@ -227,12 +227,34 @@ export async function createPostgresStore({
           record.mainNumbers, record.specialNumber, record.releasedAt
         ]
       );
+      const versionCheck = await client.query(
+        `SELECT manifest_digest,main_numbers,special_number,released_at
+         FROM draw_release_versions WHERE round_id = $1 AND version = $2`,
+        [String(round), Number(version)]
+      );
+      const storedVersion = versionCheck.rows[0];
+      if (!storedVersion || storedVersion.manifest_digest !== String(record.commitment) ||
+          JSON.stringify(storedVersion.main_numbers.map(Number)) !== JSON.stringify(record.mainNumbers) ||
+          Number(storedVersion.special_number) !== Number(record.specialNumber) ||
+          new Date(storedVersion.released_at).toISOString() !== new Date(record.releasedAt).toISOString()) {
+        throw new Error("A conflicting immutable draw release version already exists");
+      }
       await client.query(
         `INSERT INTO draw_release_records(round_id,version,release_record,released_at)
        VALUES ($1,$2,$3::jsonb,$4)
        ON CONFLICT (round_id,version) DO NOTHING`,
         [String(round), Number(version), JSON.stringify(record), record.releasedAt]
       );
+      const recordCheck = await client.query(
+        `SELECT release_record->>'commitment' AS commitment,
+                release_record->>'releasedAt' AS released_at
+         FROM draw_release_records WHERE round_id = $1 AND version = $2`,
+        [String(round), Number(version)]
+      );
+      if (recordCheck.rows[0]?.commitment !== String(record.commitment) ||
+          recordCheck.rows[0]?.released_at !== String(record.releasedAt)) {
+        throw new Error("A conflicting immutable released draw record already exists");
+      }
       await client.query(
         "UPDATE draw_manifest_queue SET status = 'released', released_at = $2 WHERE round_id = $1",
         [String(round), record.releasedAt]
