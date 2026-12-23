@@ -28,6 +28,9 @@ if (projectId && wagmiAdapter) {
     projectId,
     networks,
     defaultNetwork: bscTestnet,
+    // Explicitly enable browser-injected wallets such as the Chrome MetaMask extension.
+    enableInjected: true,
+    enableEIP6963: true,
     metadata: {
       name: "LUCKYCHAIN",
       description: "LUCKYCHAIN PLAN B Web3 test interface",
@@ -50,6 +53,7 @@ if (projectId && wagmiAdapter) {
     ],
     allWallets: "SHOW",
     features: {
+      connectorTypeOrder: ["injected", "walletConnect", "recent"],
       analytics: false,
       email: false,
       socials: [],
