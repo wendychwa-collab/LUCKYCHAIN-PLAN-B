@@ -133,7 +133,18 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
     setStep(-1);
     setSpecialRemaining(0);
     setFocusSearching(false);
+    setRevealed([]);
+    setCurrent(null);
     onStop?.();
+  };
+  const handlePrimaryAction=()=>{
+    if(active) return;
+    if(activeDrawNumbers.length !== 7){
+      // A refresh checks the latest backend schedule; it never invents draw numbers.
+      window.location.reload();
+      return;
+    }
+    start();
   };
 
   const label = activeDrawNumbers.length !== 7 ? "等待後台建立開獎計劃" : waitingForSpecial
@@ -236,19 +247,13 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
             {heroBall && <small className="lc-hero-animal-label">{animalLabel(heroBall.animal,locale)} · {heroBall.stemBranch}</small>}
           </div>
         </div>
-        <span className="lc-plan-kicker">{t(waitingForSpecial?"特碼壓軸倒數":special?"特碼已揭曉":"聚光揭曉 · 星光鎖定")}</span>
-        <strong className="lc-spotlight-caption">{t(waitingForSpecial?"平碼已齊 · 特碼即將登場":heroValue===null?"等待第一顆星點亮":special?"壓軸特碼 · 正式揭曉":"第 "+revealed.length+" 個平碼 · 星光聚焦")}</strong>
-        <small className="lc-spotlight-subcaption">{locale === "en" ? `${revealed.length}/7 NUMBERS REVEALED` : locale === "zh-CN" ? `已揭晓 ${revealed.length}/7 个号码` : `已揭曉 ${revealed.length}/7 個號碼`}</small>
-        {waitingForSpecial && <div className="lc-special-countdown"><span>{locale === "en" ? "SPECIAL REVEAL IN" : locale === "zh-CN" ? "特别号码揭晓倒数" : "特別號碼揭曉倒數"}</span><strong>{countdown}</strong><small>{t("特碼將於平碼全部揭曉後 15–30 秒登場")}</small></div>}
-        {heroBall && <span className="lc-hero-element-tag">{locale === "en" ? (({木:"WOOD",火:"FIRE",土:"EARTH",金:"METAL",水:"WATER"} as Record<string,string>)[heroBall.element] + " · ELEMENTAL STAR") : locale === "zh-CN" ? heroBall.element + "行星球" : heroBall.element + "行星球"}</span>}
+      </section>
       </section>
     </div>
 
     <div className="lc-stage-controls">
-      <button type="button" onClick={start} disabled={active || activeDrawNumbers.length !== 7}>{t(activeDrawNumbers.length===7?(revealed.length===7?"再次播放本期開獎":"等待預定時間自動開獎"):"等待後台建立開獎計劃")}</button>
-      <button type="button" className="secondary" onClick={stop} disabled={!active}>{t("停止開獎動畫")}</button>
-      <span className="lc-stage-controls-hint">{t(label)}</span>
+      <button type="button" onClick={handlePrimaryAction} disabled={active} title={activeDrawNumbers.length===7 ? t("播放後台已設定的本期號碼") : t("重新載入以檢查後台是否已建立開獎計劃")}>{t(activeDrawNumbers.length===7?(revealed.length===7?"再次播放本期開獎":"播放本期開獎"):"刷新開獎計劃")}</button>
+      <button type="button" className="secondary" onClick={stop} title={t("停止並重置目前動畫")}>{t("停止／重置動畫")}</button>
     </div>
-    <p className="lc-draw-note">{t(waitingForSpecial ? "平碼已全部公布，正在進行 15–30 秒壓軸倒數。" : "本測試版的七個號碼由 OWNER 預先錄入；前端在設定時間按六個平码與一個特码的顺序逐颗揭晓，不连接区块链。")}</p>
   </div>;
 }
