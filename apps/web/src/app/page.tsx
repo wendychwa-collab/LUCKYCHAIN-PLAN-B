@@ -12,7 +12,7 @@ import type { Animal, ElementName, NumberInfo } from "./number-calendar";
 
 const PLAN_B_API = process.env.NEXT_PUBLIC_PLAN_B_API_URL || "http://localhost:4000";
 
-type ScheduledDraw = { round:string; mainNumbers:number[]; specialNumber:number; scheduledAt:string; status:string };
+type ScheduledDraw = { round:string; mainNumbers:number[]; specialNumber:number; scheduledAt:string; status:string; releaseVersion?:number };
 
 function beijingParts(now: Date) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -196,7 +196,7 @@ export default function HomePage() {
       </header>
 
       <div className="lc-home-title">
-        <div><span className="lc-eyebrow">{locale === "en" ? "DAILY DRAW · GMT+8" : locale === "zh-CN" ? "每日开奖 · GMT+8" : "每日開獎 · GMT+8"}</span><h1>{t("每日開獎現場")}</h1><p className="lc-calendar-date"><b>{locale === "en" ? "Stem–branch date · " : ""}{dateInfo.ganzhi}</b><span>{formatGregorianDate(now,locale)} · {localizedAnimal(dateInfo.yearAnimal,locale)}{locale === "en" ? " year" : "年"}</span></p><p>{t("依后台设定时间 · GMT+8 自动开奖")}</p></div>
+        <div><span className="lc-eyebrow">{locale === "en" ? "DAILY DRAW · GMT+8" : locale === "zh-CN" ? "每日开奖 · GMT+8" : "每日開獎 · GMT+8"}</span><h1>{t("每日開獎現場")}</h1><p className="lc-calendar-date"><b>{locale === "en" ? "Stem–branch date · " : ""}{dateInfo.ganzhi}</b><span>{formatGregorianDate(now,locale)} · {localizedAnimal(dateInfo.yearAnimal,locale)}{locale === "en" ? " year" : "年"}</span></p><p>{t("依后台设定时间 · GMT+8 自动开奖")}</p>{scheduledDraw?.status === "completed" && <p className="lc-release-version">正式开奖版本 · V{scheduledDraw.releaseVersion ?? 1}</p>}</div>
         <div className="lc-live-status"><i />{t(rolling ? "開獎動畫進行中" : specialShown ? "本輪演示已完成" : "等待自動開獎")}</div>
       </div>
 
