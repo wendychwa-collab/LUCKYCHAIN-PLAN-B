@@ -500,6 +500,8 @@ const server = createServer(async (req, res) => {
           mainNumbers: [...input.mainNumbers].sort((a, b) => a - b),
           specialNumber: input.specialNumber,
           payment: verified,
+          oddsSnapshot: { status: "payout-odds-not-configured", lockedAtPurchase: true },
+          rulesVersion: "planb-draw-rules-v1",
           createdAt: new Date().toISOString(),
           status: "testnet-paid"
         };
@@ -633,6 +635,7 @@ server.listen(port, "0.0.0.0", async () => {
         await verifyReleasedRecord(record);
         await postgresStore.saveReleaseRecord(String(record.round), 1, record);
       }
+      await postgresStore.saveState(await postgresStore.loadState());
     } catch (error) {
       console.error("Unable to restore durable draw queue:", error?.message || "unknown");
       cryptoWorkerStatus = "error";
