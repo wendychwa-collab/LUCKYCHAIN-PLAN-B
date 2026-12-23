@@ -41,6 +41,11 @@ if [[ -n "${DATABASE_URL:-}" ]]; then
   else
     RESTORE_RESULT="$(node /app/apps/crypto-worker/scripts/softhsm-backup.mjs restore "$DATA_DIR")"
     if [[ "$RESTORE_RESULT" == *"RESTORED=0"* ]]; then
+      if [[ "${PLANB_ALLOW_NEW_SOFTHSM_KEY_INIT:-false}" != "true" ]]; then
+        echo "FATAL: no authenticated SoftHSM backup exists; refusing to generate a replacement key." >&2
+        echo "Only a deliberately brand-new environment may set PLANB_ALLOW_NEW_SOFTHSM_KEY_INIT=true." >&2
+        exit 1
+      fi
       (
         cd /app/apps/crypto-worker
         TOKEN_DIR="$TOKEN_DIR" CONF_DIR="$CONF_DIR" KEYS_DIR="$KEYS_DIR" \
