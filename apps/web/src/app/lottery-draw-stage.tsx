@@ -118,7 +118,7 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
   useEffect(()=>{
     if(!autoStartAt) return;
     const check=()=>{
-      if(Date.now() >= Date.parse(autoStartAt) && startedSchedule.current !== autoStartAt){
+      if(Date.now() >= Date.parse(autoStartAt) && activeDrawNumbers.length === 7 && startedSchedule.current !== autoStartAt){
         startedSchedule.current = autoStartAt;
         startRef.current();
       }
@@ -126,7 +126,7 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
     check();
     const timer=window.setInterval(check,1000);
     return ()=>window.clearInterval(timer);
-  },[autoStartAt]);
+  },[autoStartAt,activeDrawNumbers]);
 
   const stop=()=>{
     setActive(false);
