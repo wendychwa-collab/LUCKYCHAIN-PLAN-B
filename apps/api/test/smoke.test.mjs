@@ -1,17 +1,20 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { readFile, rm } from "node:fs/promises";
 import { generateKey, readKey, readPrivateKey, createMessage, sign } from "openpgp";
 import { canonicalJson, calculateCommitment, PROJECT_ID, MANIFEST_SCHEMA } from "../src/manifest.mjs";
 
 const port = 43179;
+const rpcPort = 43180;
 const root = new URL("..", import.meta.url);
 const dataFile = `/tmp/plan-b-api-test-${process.pid}.json`;
 const queueDir = `/tmp/plan-b-api-queue-${process.pid}`;
 const releasedDir = `/tmp/plan-b-api-released-${process.pid}`;
 const base = `http://127.0.0.1:${port}`;
 let child;
+let rpcServer;
 let ownerPrivateKey;
 let ownerPublicKey;
 let ownerFingerprint;
@@ -21,6 +24,16 @@ before(async () => {
   ownerPrivateKey = await readPrivateKey({ armoredKey: generated.privateKey });
   ownerPublicKey = generated.publicKey;
   ownerFingerprint = (await readKey({ armoredKey: ownerPublicKey })).getFingerprint().toUpperCase();
+  rpcServer = createServer((req, res) => {
+    let raw = "";
+    req.on("data", chunk => { raw += chunk; });
+    req.on("end", () => {
+      const payload = JSON.parse(raw || "{}");
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result: payload.method === "eth_getBalance" ? "0x16345785d8a0000" : "0x1" }));
+    });
+  });
+  await new Promise(resolve => rpcServer.listen(rpcPort, "127.0.0.1", resolve));
   child = spawn(process.execPath, ["src/server.mjs"], {
     cwd: root,
     env: {
@@ -33,7 +46,8 @@ before(async () => {
       OWNER_PUBLIC_KEY_FINGERPRINT: ownerFingerprint,
       PLANB_ADMIN_TOKEN: "planb-test-owner-token-0123456789-abcd",
       CORS_ORIGIN: "https://preview.example,https://prod.example,http://localhost:3000",
-      PLANB_TESTNET_PAYMENT_ADDRESS: "0x1111111111111111111111111111111111111111"
+      PLANB_TESTNET_PAYMENT_ADDRESS: "0x1111111111111111111111111111111111111111",
+      PLANB_TESTNET_RPC_URL: `http://127.0.0.1:${rpcPort}`
     },
     stdio: "ignore"
   });
@@ -46,6 +60,7 @@ before(async () => {
 
 after(async () => {
   child?.kill("SIGTERM");
+  await new Promise(resolve => rpcServer?.close(resolve));
   await Promise.all([dataFile, queueDir, releasedDir].map((path) => rm(path, { recursive: true, force: true })));
 });
 
@@ -135,6 +150,15 @@ test("ticket payment config is testnet-only and rejects BNB mainnet requests", a
 
   const invalidSummaryWallet = await fetch(base + "/api/v1/testnet/wallet/summary?wallet=invalid");
   assert.equal(invalidSummaryWallet.status, 400);
+  const summaryResponse = await fetch(base + "/api/v1/testnet/wallet/summary?wallet=0x2222222222222222222222222222222222222222");
+  assert.equal(summaryResponse.status, 200);
+  const summary = await summaryResponse.json();
+  assert.equal(summary.chainId, 97);
+  assert.equal(summary.currency, "tBNB");
+  assert.equal(summary.balance, "0.10000000");
+  assert.equal(summary.balanceAvailable, true);
+  assert.equal(summary.purchaseCount, 0);
+  assert.deepEqual(summary.purchases, []);
   const invalidWallet = await fetch(base + "/api/v1/testnet/tickets?wallet=invalid");
   assert.equal(invalidWallet.status, 400);
   const emptyHistory = await fetch(base + "/api/v1/testnet/tickets?wallet=0x2222222222222222222222222222222222222222");
