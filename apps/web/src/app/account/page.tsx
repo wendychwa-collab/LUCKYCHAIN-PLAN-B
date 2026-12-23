@@ -20,7 +20,8 @@ type WalletSummary = {
   chainId: number;
   currency: "tBNB";
   balanceWei: string;
-  balance: string;
+  balance: string | null;
+  balanceAvailable: boolean;
   purchaseCount: number;
   purchases: Purchase[];
 };
@@ -94,8 +95,8 @@ export default function AccountPage() {
         {isConnected && address && <>
           <section className="wallet-panel wallet-balance-panel">
             <div className="wallet-panel-heading"><div><span className="wallet-kicker">TESTNET WALLET BALANCE</span><h2>充值與錢包餘額</h2></div><span className="network-chip network-ready"><i />BNB Testnet · 97</span></div>
-            <div className="wallet-balance-main"><strong>{loading ? "讀取中…" : summary ? summary.balance : "—"}</strong><span>tBNB</span></div>
-            <p className="wallet-intro">此數字直接讀取你連接錢包在 BNB 測試網的鏈上原生餘額，轉入 tBNB 後會隨鏈上確認更新；它不是平台內部儲值或可提領帳戶餘額。測試幣沒有真實價值。</p>
+            <div className="wallet-balance-main"><strong>{loading ? "讀取中…" : summary?.balanceAvailable && summary.balance ? summary.balance : "暫不可用"}</strong><span>tBNB</span></div>
+            <p className="wallet-intro">此數字直接讀取你連接錢包在 BNB 測試網的鏈上原生餘額，轉入 tBNB 後會隨鏈上確認更新；若 RPC 暫時不可用，餘額會顯示「暫不可用」。它不是平台內部儲值或可提領帳戶餘額。測試幣沒有真實價值。</p>
             {!onBscTestnet && <button type="button" className="wallet-secondary-button" onClick={()=>void switchToBnbTestnet()} disabled={isSwitching}>{isSwitching ? "切換中…" : "切換至 BNB 測試網"}</button>}
             {error && <p className="wallet-error" role="alert">{error}</p>}
           </section>
