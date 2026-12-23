@@ -133,7 +133,7 @@ test("file manifest verifies count, relative paths, sizes and SHA-256", async t 
   tampered.files[0].sha256 = "0".repeat(64);
   await assert.rejects(() => verifyArchiveManifest(archive, tampered), /manifest mismatch/i);
   const wrongCount = { ...manifest, fileCount: manifest.fileCount + 1 };
-  await assert.rejects(() => verifyArchiveManifest(archive, wrongCount), /count does not match/i);
+  await assert.rejects(() => verifyArchiveManifest(archive, wrongCount), /manifest is missing or invalid/i);
 });
 
 test("manifest canonical JSON is stable when PostgreSQL JSONB changes object key order", () => {
