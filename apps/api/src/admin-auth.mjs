@@ -13,7 +13,10 @@ let mutationQueue = Promise.resolve();
 const loginAttempts = new Map();
 
 function emptyState() {
-  return { admins: [], sessions: [], factors: [], recoveryCodes: [], audit: [], ownerAdminId: null };
+  return {
+    admins: [], sessions: [], factors: [], recoveryCodes: [], audit: [], ownerAdminId: null,
+    prizePool: { mode: "manual", walletAddress: "", snapshots: [] }
+  };
 }
 async function loadState() {
   try {
@@ -23,7 +26,12 @@ async function loadState() {
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       factors: Array.isArray(parsed.factors) ? parsed.factors : [],
       recoveryCodes: Array.isArray(parsed.recoveryCodes) ? parsed.recoveryCodes : [],
-      audit: Array.isArray(parsed.audit) ? parsed.audit : [] };
+      audit: Array.isArray(parsed.audit) ? parsed.audit : [],
+      prizePool: {
+        mode: parsed.prizePool?.mode === "wallet" ? "wallet" : "manual",
+        walletAddress: typeof parsed.prizePool?.walletAddress === "string" ? parsed.prizePool.walletAddress : "",
+        snapshots: Array.isArray(parsed.prizePool?.snapshots) ? parsed.prizePool.snapshots : []
+      } };
   } catch (error) {
     if (error?.code === "ENOENT") return emptyState();
     throw error;
@@ -204,9 +212,47 @@ function freshMfa(session) { return Boolean(session?.mfaVerifiedAt && Date.now()
 
 export async function handleAdminAuthRoute(req, res, url, send, body) {
   const path = url.pathname;
+  const method = req.method || "GET";
+
+  // Public prize-pool feed: only exposes the currently selected source, never admin credentials.
+  if (path === "/api/v1/prize-pool/current" && method === "GET") {
+    const state = await loadState();
+    const pool = state.prizePool || { mode: "manual", walletAddress: "", snapshots: [] };
+    if (pool.mode === "wallet") {
+      const walletAddress = String(pool.walletAddress || "");
+      if (!/^0x[a-fA-F0-9]{40}$/.test(walletAddress)) return response(res, send, 200, { mode: "wallet", poolDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date()), snapshot: null, verifiedOnChain: false, message: "獎池錢包地址尚未設定。" });
+      const rpcUrl = String(process.env.PLANB_TESTNET_RPC_URL || "");
+      if (!rpcUrl) return message(res, send, 503, "BNB 測試網 RPC 尚未配置。");
+      try {
+        const rpcResponse = await fetch(rpcUrl, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [walletAddress, "latest"] }),
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!rpcResponse.ok) throw new Error("RPC HTTP error");
+        const rpcData = await rpcResponse.json();
+        if (rpcData.error || !/^0x[0-9a-f]+$/i.test(String(rpcData.result || ""))) throw new Error("RPC balance response invalid");
+        const wei = BigInt(rpcData.result);
+        const whole = wei / 1000000000000000000n;
+        const fraction = (wei % 1000000000000000000n).toString().padStart(18, "0").slice(0, 8).replace(/0+$/, "");
+        const amount = whole.toString() + (fraction ? "." + fraction : "");
+        const now = new Date();
+        const poolDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(now);
+        return response(res, send, 200, {
+          mode: "wallet", poolDate, walletAddress, verifiedOnChain: true,
+          snapshot: { id: "live-" + now.getTime(), pool_date: poolDate, amount, currency_code: "tBNB", source_note: "BNB 測試網鏈上即時餘額 · " + walletAddress, created_at: now.toISOString() }
+        });
+      } catch {
+        return message(res, send, 503, "目前無法讀取 BNB 測試網錢包餘額，請稍後重試。");
+      }
+    }
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
+    const latest = (pool.snapshots || []).find(item => item.pool_date === today) || null;
+    return response(res, send, 200, { mode: "manual", poolDate: today, snapshot: latest, verifiedOnChain: false });
+  }
+
   if (!path.startsWith("/api/v1/admin/")) return false;
   if (!originAllowed(req)) { message(res, send, 403, "跨來源管理請求已拒絕。"); return true; }
-  const method = req.method || "GET";
 
   if (method === "GET" && path === "/api/v1/admin/bootstrap/status") {
     const state = await locked(async () => { const current = await loadState(); await ensureOwner(current); return current; });
@@ -277,6 +323,49 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
       audit(state, found.admin, "auth.password.changed");
       await saveState(state);
       return response(res, send, 200, hasFactor ? { mfaRequired: true, mfaFactorId: state.factors.find(item => item.adminId === found.admin.id && item.verifiedAt).id } : { mfaEnrollmentRequired: true });
+    });
+  }
+
+  if (path === "/api/v1/admin/prize-pool" && (method === "GET" || method === "PUT" || method === "POST")) {
+    const input = method === "GET" ? {} : await body(req);
+    return await locked(async () => {
+      const state = await loadState();
+      const found = findSession(state, req);
+      if (!found || !ownerOnly(found.admin)) { message(res, send, found ? 403 : 401, "只有已完成 MFA 登入的 Owner 可以管理獎池資訊。"); return true; }
+      state.prizePool ||= { mode: "manual", walletAddress: "", snapshots: [] };
+      if (method === "GET") {
+        return response(res, send, 200, {
+          config: { mode: state.prizePool.mode, walletAddress: state.prizePool.walletAddress, chainId: 97 },
+          snapshots: state.prizePool.snapshots
+        });
+      }
+      if (method === "PUT") {
+        const mode = input.mode === "wallet" ? "wallet" : input.mode === "manual" ? "manual" : "";
+        const walletAddress = String(input.walletAddress || "").trim();
+        if (!mode) { message(res, send, 400, "請選擇人工公布或錢包即時讀取模式。"); return true; }
+        if (mode === "wallet" && !/^0x[a-fA-F0-9]{40}$/.test(walletAddress)) { message(res, send, 400, "請輸入有效的 BNB 錢包地址（0x 開頭，共 42 個字元）。"); return true; }
+        state.prizePool.mode = mode;
+        state.prizePool.walletAddress = mode === "wallet" ? walletAddress : "";
+        audit(state, found.admin, "prize_pool.mode.updated", { mode, walletAddress: mode === "wallet" ? walletAddress : undefined });
+        await saveState(state);
+        return response(res, send, 200, { message: "獎池模式已更新。", config: { mode, walletAddress: state.prizePool.walletAddress, chainId: 97 } });
+      }
+      if (state.prizePool.mode !== "manual") { message(res, send, 409, "目前使用錢包即時讀取模式，不能同時人工公布；請先切換回人工公布模式。"); return true; }
+      const poolDate = String(input.poolDate || "");
+      const amount = String(input.amount || "").trim();
+      const currencyCode = String(input.currencyCode || "USDT").toUpperCase();
+      const sourceNote = String(input.sourceNote || "").trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(poolDate) || !Number.isFinite(Date.parse(poolDate + "T00:00:00Z")) ||
+          !/^(?:0|[1-9]\d{0,14})(?:\.\d{1,8})?$/.test(amount) || Number(amount) <= 0 ||
+          !["USDT", "USDC", "BNB"].includes(currencyCode) || !sourceNote || sourceNote.length > 500) {
+        message(res, send, 400, "日期、金額、幣別或來源備註格式無效。"); return true;
+      }
+      const snapshot = { id: randomUUID(), pool_date: poolDate, amount, currency_code: currencyCode, source_type: "manual", source_note: sourceNote, created_at: new Date().toISOString() };
+      state.prizePool.snapshots.unshift(snapshot);
+      state.prizePool.snapshots = state.prizePool.snapshots.slice(0, 5000);
+      audit(state, found.admin, "prize_pool.snapshot.published", { poolDate, currencyCode });
+      await saveState(state);
+      return response(res, send, 201, { snapshot });
     });
   }
 
