@@ -246,13 +246,11 @@ export async function createPostgresStore({
         [String(round), Number(version), JSON.stringify(record), record.releasedAt]
       );
       const recordCheck = await client.query(
-        `SELECT release_record->>'commitment' AS commitment,
-                release_record->>'releasedAt' AS released_at
+        `SELECT release_record = $3::jsonb AS same_record
          FROM draw_release_records WHERE round_id = $1 AND version = $2`,
-        [String(round), Number(version)]
+        [String(round), Number(version), JSON.stringify(record)]
       );
-      if (recordCheck.rows[0]?.commitment !== String(record.commitment) ||
-          recordCheck.rows[0]?.released_at !== String(record.releasedAt)) {
+      if (recordCheck.rows[0]?.same_record !== true) {
         throw new Error("A conflicting immutable released draw record already exists");
       }
       await client.query(
