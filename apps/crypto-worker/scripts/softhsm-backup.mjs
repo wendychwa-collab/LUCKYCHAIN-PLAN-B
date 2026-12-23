@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createSoftHsmBackupStore } from "../../api/src/postgres-backup-store.mjs";
-import { canonicalJson, createFileManifest, verifyArchiveManifest } from "../../api/src/backup-file-manifest.mjs";
+import { assertBackupKeyFingerprint, canonicalJson, createFileManifest, verifyArchiveManifest } from "../../api/src/backup-file-manifest.mjs";
 import { assertSafeTree, restoreArchiveSafely, validateArchive } from "../../api/src/backup-archive.mjs";
 
 const mode = process.argv[2];
@@ -58,7 +58,7 @@ try {
       process.stdout.write("RESTORED=0\\n");
     } else {
       const row = result.rows[0];
-      if (row.key_fingerprint !== keyFingerprint) throw new Error("SoftHSM backup key fingerprint does not match the configured secret");
+      assertBackupKeyFingerprint(key, row.key_fingerprint);
       const manifestBytes = Buffer.from(canonicalJson(row.file_manifest));
       const decipher = createDecipheriv("aes-256-gcm", key, row.iv);
       decipher.setAAD(manifestBytes);
