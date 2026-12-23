@@ -51,6 +51,24 @@ test("generic state sync cannot promote an unapproved draw release candidate", {
   assert.equal(await store.getCurrentReleaseVersion(round), 1,
     "the pointer may advance only after the immutable release record exists");
 
+  const versionTwoRecord = {
+    round,
+    releaseVersion: 2,
+    mainNumbers: [1, 2, 3, 4, 5, 8],
+    specialNumber: 9,
+    releasedAt: new Date().toISOString()
+  };
+  await store.pool.query(
+    "INSERT INTO draw_release_records(round_id,version,release_record,released_at) VALUES($1,2,$2::jsonb,now())",
+    [round, JSON.stringify(versionTwoRecord)]
+  );
+  await assert.rejects(
+    () => store.reconcileRound(round, 2, versionTwoRecord),
+    /correction request/i
+  );
+  assert.equal(await store.getCurrentReleaseVersion(round), 1,
+    "a later version without an immutable correction request must not replace the current release");
+
   const state = await store.loadState();
   state.draws.push({
     round, scheduledAt: new Date().toISOString(), status: "completed",
