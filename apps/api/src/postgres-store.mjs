@@ -565,12 +565,13 @@ export async function createPostgresStore({
           "SELECT id FROM draw_correction_requests WHERE round_id = $1 AND to_version = $2",
           [String(round), Number(version)]
         );
-        if (correction.rowCount) {
-          await client.query(
-            "INSERT INTO draw_correction_events(id,request_id,event_type,actor_id) VALUES ($1,$2,'reconciled','settlement-worker') ON CONFLICT (request_id,event_type) DO NOTHING",
-            [randomUUID(), correction.rows[0].id]
-          );
+        if (!correction.rowCount) {
+          throw new Error("Cannot reconcile a non-initial draw version without its immutable correction request");
         }
+        await client.query(
+          "INSERT INTO draw_correction_events(id,request_id,event_type,actor_id) VALUES ($1,$2,'reconciled','settlement-worker') ON CONFLICT (request_id,event_type) DO NOTHING",
+          [randomUUID(), correction.rows[0].id]
+        );
       }
       await client.query("COMMIT");
       return { round: String(round), version: Number(version), ticketCount: ticketRows.rowCount, insertedCount };
