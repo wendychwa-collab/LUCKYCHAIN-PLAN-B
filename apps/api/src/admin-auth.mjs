@@ -673,7 +673,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
   if (path === "/api/v1/admin/audit" && method === "GET") {
     const state = await loadState();
     const found = findSession(state, req);
-    if (!found || (!found.admin.roles.includes("owner") && !found.admin.roles.includes("security_auditor"))) { message(res, send, 403, "沒有安全審計權限。"); return true; }
+    if (!found || (!ownerOnly(state, found.admin) && !found.admin.roles.includes("security_auditor"))) { message(res, send, 403, "沒有安全審計權限。"); return true; }
     return response(res, send, 200, { events: state.audit.slice(0, 500) });
   }
 
