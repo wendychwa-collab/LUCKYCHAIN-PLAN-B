@@ -306,7 +306,15 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url || "/", "http://localhost");
     if (await handleAdminAuthRoute(req, res, url, send, body)) return;
 
+    if (url.pathname === "/api/v1/draws/encryption-key" && req.method === "GET") {
+      if (!encryptionPublicKeyFile) return send(res, 503, { error: "Draw encryption public key is not configured" });
+      const publicKeyPem = await readFile(encryptionPublicKeyFile, "utf8");
+      return send(res, 200, { algorithm: "RSA-OAEP-256", keyType: "RSA-3072", publicKeyPem });
+    }
+
     if (url.pathname === "/api/v1/admin/draws" && req.method === "GET") {
+      const origin = String(req.headers.origin || "");
+      if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
       const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
       if (!access.ok) return send(res, access.status, { message: access.message });
       const state = await withMutationLock(async () => {
@@ -327,6 +335,8 @@ const server = createServer(async (req, res) => {
     }
 
     if (url.pathname === "/api/v1/admin/draws" && req.method === "POST") {
+      const origin = String(req.headers.origin || "");
+      if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
       const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
       if (!access.ok) return send(res, access.status, { message: access.message });
       const input = await body(req);
