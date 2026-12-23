@@ -147,14 +147,6 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
     start();
   };
 
-  const label = activeDrawNumbers.length !== 7 ? "等待後台建立開獎計劃" : waitingForSpecial
-    ? "六個平碼已全部揭曉 · 特碼壓軸倒數中"
-    : active
-      ? "五行星軌運行 · 平碼逐顆揭曉 " + Math.min(step+1,6) + "/6"
-      : special
-        ? "本輪開獎完成 · 七個號碼已全部展示"
-        : "五行星軌待命 · 等待開啟舞台";
-  const countdown = String(Math.floor(specialRemaining/60)).padStart(2,"0") + ":" + String(specialRemaining%60).padStart(2,"0");
   const specialElapsed = Math.max(0, specialDelayMs - specialRemaining * 1000);
   const beamCycleSeconds = waitingForSpecial ? Math.max(0.11, 0.24 - (specialElapsed / specialDelayMs) * 0.13) : 0.38;
   const spotlightClass = "lc-plan-spotlight" + (focusSearching ? " is-searching" : heroBall ? " is-locked" : " is-idle") + (waitingForSpecial ? " is-special-countdown" : "");
@@ -247,7 +239,6 @@ export default function LotteryDrawStage({ balls,onStart,onStop,onReveal,drawNum
             {heroBall && <small className="lc-hero-animal-label">{animalLabel(heroBall.animal,locale)} · {heroBall.stemBranch}</small>}
           </div>
         </div>
-      </section>
       </section>
     </div>
 
