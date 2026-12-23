@@ -95,7 +95,7 @@ test("real admin JSON import, normalized persistence, save and reconnect preserv
   const ownerPassword = "Synthetic-Owner-Password-2026!";
   const ownerSalt = "synthetic-owner-salt-2026";
   const ownerDerived = scryptSync(ownerPassword, ownerSalt, 64, { N: 32768, r: 8, p: 1, maxmem: 128 * 1024 * 1024 });
-  const ownerPasswordHash = `scrypt$32768$8$1${ownerSalt}${ownerDerived.toString("hex")}`;
+  const ownerPasswordHash = ["scrypt", "32768", "8", "1", ownerSalt, ownerDerived.toString("hex")].join("$");
   const fixture = {
     admins: [{
       id: adminId, username: "synthetic-owner-" + adminId.slice(0, 8),
