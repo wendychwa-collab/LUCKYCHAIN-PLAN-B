@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { createDecryptor } from "./decryptor.mjs";
 import { decryptEnvelope } from "./crypto.mjs";
 import { calculateCommitment, validateDrawPayload, verifyOwnerSignature } from "./manifest.mjs";
+import { createPostgresStore } from "../../api/src/postgres-store.mjs";
 
 const queueDir = resolve(process.env.QUEUE_DIR || "./data/queue");
 const releasedDir = resolve(process.env.RELEASED_DIR || "./data/released");
@@ -16,6 +17,15 @@ const worker = createDecryptor({
   tokenLabel: process.env.PKCS11_TOKEN_LABEL || "planb-test"
 });
 const retryState = new Map();
+const postgresStore = process.env.DATABASE_URL
+  ? await createPostgresStore({
+      legacyStatePath: process.env.PLANB_DATA_FILE || "./data/plan-b.json",
+      defaultState: {
+        settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" },
+        draws: [], payments: [], tickets: [], settlements: []
+      }
+    })
+  : null;
 
 async function getOwnerPublicKey() {
   return process.env.OWNER_PUBLIC_KEY_ARMORED || readFile(ownerPublicKeyFile, "utf8");
@@ -48,6 +58,7 @@ async function recoverExistingRelease(file, manifest, round, ownerPublicKey) {
     throw new Error("Existing release does not match the signed queue manifest; refusing recovery");
   }
 
+  if (postgresStore) await postgresStore.saveReleaseRecord(round, 1, released);
   await rename(join(queueDir, file), join(queueDir, file + ".released"));
   console.log("Recovered queue marker for already released draw " + round);
   return true;
@@ -98,6 +109,7 @@ async function processManifest(file) {
   } finally {
     await unlink(tempPath).catch(() => {});
   }
+  if (postgresStore) await postgresStore.saveReleaseRecord(validated.round, 1, released);
   await rename(queuePath, queuePath + ".released");
   console.log("Released scheduled draw " + validated.round);
 }
@@ -127,11 +139,21 @@ async function tick() {
   }
 }
 
+if (postgresStore) {
+  const restored = await postgresStore.restoreQueuedFiles(queueDir);
+  console.log("Restored " + restored + " queued draw manifest(s) from PostgreSQL.");
+}
 worker.ready();
 if (typeof process.send === "function") process.send({ type: "ready" });
 console.log("PLAN B isolated crypto worker ready; SoftHSM token session is open.");
 await tick();
-setInterval(() => { void tick().catch((error) => console.error("Worker tick failed:", error.message)); }, pollMs);
 
-process.on("SIGTERM", () => { worker.close(); process.exit(0); });
-process.on("SIGINT", () => { worker.close(); process.exit(0); });
+async function shutdown() {
+  clearInterval(timer);
+  worker.close();
+  await postgresStore?.close().catch(() => {});
+  process.exit(0);
+}
+const timer = setInterval(() => { void tick().catch((error) => console.error("Worker tick failed:", error.message)); }, pollMs);
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
