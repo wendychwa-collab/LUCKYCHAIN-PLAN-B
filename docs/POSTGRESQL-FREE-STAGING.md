@@ -2,7 +2,7 @@
 
 ## Selected provider: Neon Free
 
-Use a separate Neon project for PLAN B staging. The current Neon Free plan is $0/month with no time limit and no credit card requirement. Its documented limits are:
+Use a separate Neon project for PLAN B staging. The Render API is in Singapore, so create the Neon project in AWS Asia Pacific (Singapore), region ID `aws-ap-southeast-1`, to keep the database close to the API. Neon fixes the project region at creation, so choose it carefully. The current Neon Free plan is $0/month with no time limit and no credit card requirement. Its documented limits are:
 
 - 1 GB PostgreSQL storage per project
 - 100 compute-unit hours per project per month
