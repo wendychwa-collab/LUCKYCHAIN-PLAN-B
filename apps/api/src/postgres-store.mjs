@@ -198,6 +198,13 @@ export async function createPostgresStore({
     );
   }
 
+  async function rejectQueuedManifest(round) {
+    await pool.query(
+      "UPDATE draw_manifest_queue SET status = 'rejected' WHERE round_id = $1 AND status = 'queued'",
+      [String(round)]
+    );
+  }
+
   async function listQueuedManifests() {
     const result = await pool.query("SELECT round_id, manifest FROM draw_manifest_queue WHERE status = 'queued' ORDER BY queued_at");
     return result.rows;
@@ -394,6 +401,7 @@ export async function createPostgresStore({
     saveState,
     withAdvisoryLock,
     saveQueuedManifest,
+    rejectQueuedManifest,
     listQueuedManifests,
     saveReleaseRecord,
     reconcileRound,
