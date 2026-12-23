@@ -18,7 +18,7 @@ test("generic state sync cannot promote an unapproved draw release candidate", {
   const firstId = randomUUID();
   const candidateId = randomUUID();
   await store.pool.query(
-    "INSERT INTO draw_rounds(round_id,scheduled_at,state,current_release_version) VALUES($1,now(),'released',1)",
+    "INSERT INTO draw_rounds(round_id,scheduled_at,state,current_release_version) VALUES($1,now(),'scheduled',NULL)",
     [round]
   );
   await store.pool.query(
@@ -31,9 +31,25 @@ test("generic state sync cannot promote an unapproved draw release candidate", {
     [firstId, round, candidateId]
   );
 
-  assert.equal(await store.getCurrentReleaseVersion(round), 1);
+  assert.equal(await store.getCurrentReleaseVersion(round), null);
   assert.equal(await store.getReleaseRecord(round, 2), null,
     "a version row without an immutable release record is not a published result");
+  await assert.rejects(
+    () => store.pool.query("UPDATE draw_rounds SET current_release_version=1 WHERE round_id=$1", [round]),
+    /draw_rounds_current_release_record_fk|foreign key/i
+  );
+  assert.equal(await store.getCurrentReleaseVersion(round), null,
+    "the database must reject a pointer to a candidate-only version");
+  await store.pool.query(
+    "INSERT INTO draw_release_records(round_id,version,release_record,released_at) VALUES($1,1,$2::jsonb,now())",
+    [round, JSON.stringify({ releaseVersion: 1, synthetic: true })]
+  );
+  await store.pool.query(
+    "UPDATE draw_rounds SET state='released',current_release_version=1 WHERE round_id=$1",
+    [round]
+  );
+  assert.equal(await store.getCurrentReleaseVersion(round), 1,
+    "the pointer may advance only after the immutable release record exists");
 
   const state = await store.loadState();
   state.draws.push({
