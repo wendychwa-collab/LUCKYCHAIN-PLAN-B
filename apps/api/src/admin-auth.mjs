@@ -190,8 +190,8 @@ function originAllowed(req) {
     const url = new URL(origin);
     if (url.protocol !== "https:" && url.hostname !== "localhost") return false;
     const explicit = (process.env.PLANB_ADMIN_ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
-    if (explicit.includes(origin)) return true;
-    return url.hostname === "localhost" || (url.hostname.startsWith("luckychain-plan-b") && url.hostname.endsWith(".vercel.app"));
+    if (explicit.length) return explicit.includes(origin);
+    return url.hostname === "localhost";
   } catch { return false; }
 }
 function factorList(state, adminId) {
@@ -209,8 +209,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
   const method = req.method || "GET";
 
   if (method === "GET" && path === "/api/v1/admin/bootstrap/status") {
-    const state = await loadState();
-    await ensureOwner(state);
+    const state = await locked(async () => { const current = await loadState(); await ensureOwner(current); return current; });
     return response(res, send, 200, { initialized: Boolean(state.ownerAdminId), ownerReady: Boolean(state.ownerAdminId) });
   }
 
@@ -222,39 +221,43 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     let attempt = loginAttempts.get(key);
     if (attempt?.lockedUntil > now) { message(res, send, 429, "登入嘗試過多，帳號暫時鎖定 15 分鐘。"); return true; }
     if (!attempt || now - attempt.windowStartedAt > 15 * 60 * 1000) attempt = { count: 0, windowStartedAt: now, lockedUntil: 0 };
-    const state = await loadState();
-    await ensureOwner(state);
-    const admin = state.admins.find(item => item.username === username);
-    const valid = admin && admin.active && await verifyPassword(String(input.password || ""), admin.password_hash);
-    if (!valid) {
-      attempt.count += 1;
-      if (attempt.count >= 5) attempt.lockedUntil = Date.now() + 15 * 60 * 1000;
-      loginAttempts.set(key, attempt);
-      audit(state, null, "auth.login.failed", { username: username.slice(0, 48) });
+    return await locked(async () => {
+      const state = await loadState();
+      await ensureOwner(state);
+      const admin = state.admins.find(item => item.username === username);
+      const valid = admin && admin.active && await verifyPassword(String(input.password || ""), admin.password_hash);
+      if (!valid) {
+        attempt.count += 1;
+        if (attempt.count >= 5) attempt.lockedUntil = Date.now() + 15 * 60 * 1000;
+        loginAttempts.set(key, attempt);
+        audit(state, null, "auth.login.failed", { username: username.slice(0, 48) });
+        await saveState(state);
+        message(res, send, 401, "帳號或密碼不正確，或帳號已停用。"); return true;
+      }
+      loginAttempts.delete(key);
+      await createSession(state, admin, res);
+      audit(state, admin, "auth.login.success");
       await saveState(state);
-      message(res, send, 401, "帳號或密碼不正確，或帳號已停用。"); return true;
-    }
-    loginAttempts.delete(key);
-    const session = await createSession(state, admin, res);
-    audit(state, admin, "auth.login.success");
-    await saveState(state);
-    if (admin.must_change_password) return response(res, send, 200, { mustChangePassword: true });
-    const verified = state.factors.find(item => item.adminId === admin.id && item.verifiedAt);
-    if (verified) return response(res, send, 200, { mfaRequired: true, mfaFactorId: verified.id });
-    return response(res, send, 200, { mfaEnrollmentRequired: true });
+      if (admin.must_change_password) return response(res, send, 200, { mustChangePassword: true });
+      const verified = state.factors.find(item => item.adminId === admin.id && item.verifiedAt);
+      if (verified) return response(res, send, 200, { mfaRequired: true, mfaFactorId: verified.id });
+      return response(res, send, 200, { mfaEnrollmentRequired: true });
+    });
   }
 
   if (method === "POST" && path === "/api/v1/admin/auth/logout") {
-    const state = await loadState();
-    const token = cookieValue(req);
-    const tokenHash = token ? sha(token) : "";
-    const priorSession = state.sessions.find(item => token && safeEqual(item.tokenHash, tokenHash));
-    const found = priorSession ? state.admins.find(item => item.id === priorSession.adminId) : null;
-    if (token) state.sessions = state.sessions.filter(item => !safeEqual(item.tokenHash, tokenHash));
-    audit(state, found || null, "auth.logout");
-    await saveState(state);
-    clearSessionCookie(res);
-    response(res, send, 200, { message: "已安全登出。" }); return true;
+    return await locked(async () => {
+      const state = await loadState();
+      const token = cookieValue(req);
+      const tokenHash = token ? sha(token) : "";
+      const priorSession = state.sessions.find(item => token && safeEqual(item.tokenHash, tokenHash));
+      const found = priorSession ? state.admins.find(item => item.id === priorSession.adminId) : null;
+      if (token) state.sessions = state.sessions.filter(item => !safeEqual(item.tokenHash, tokenHash));
+      audit(state, found || null, "auth.logout");
+      await saveState(state);
+      clearSessionCookie(res);
+      response(res, send, 200, { message: "已安全登出。" }); return true;
+    });
   }
 
   if (method === "POST" && path === "/api/v1/admin/auth/change-password") {
