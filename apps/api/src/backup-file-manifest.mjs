@@ -4,6 +4,7 @@ import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
+import { validateArchive } from "./backup-archive.mjs";
 
 function sha256File(path) {
   return new Promise((resolvePromise, reject) => {
@@ -68,6 +69,7 @@ export async function verifyArchiveManifest(archive, manifest) {
       manifest.fileCount !== manifest.files.length || manifest.files.length === 0) {
     throw new Error("SoftHSM backup file manifest is missing or invalid");
   }
+  await validateArchive(archive);
   const staging = await mkdtemp(join(tmpdir(), "planb-manifest-check-"));
   try {
     await runTar(["--no-same-owner", "--no-same-permissions", "-xzf", "-", "-C", staging], archive);
