@@ -52,7 +52,7 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
     process.env.PLANB_OWNER_DISPLAY_NAME = "Test Owner";
     process.env.PLANB_ADMIN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
     process.env.NODE_ENV = "test";
-    const { handleAdminAuthRoute } = await import("../src/admin-auth.mjs?test=" + Date.now());
+    const { handleAdminAuthRoute, authorizeAdminSession } = await import("../src/admin-auth.mjs?test=" + Date.now());
 
     let req = makeRequest("/api/v1/admin/bootstrap/status");
     let res = makeResponse();
@@ -198,6 +198,12 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
     });
     await writeFile(statePath, JSON.stringify(persisted), "utf8");
     const editorCookie = "__Host-planb_admin_session=" + editorToken;
+    const drawAccess = await authorizeAdminSession(
+      makeRequest("/api/v1/admin/draws", "GET", {}, editorCookie),
+      { owner: true, requireFreshMfa: true }
+    );
+    assert.equal(drawAccess.ok, false, "the draw API must reject every non-canonical Owner");
+    assert.equal(drawAccess.status, 403);
 
     req = makeRequest("/api/v1/admin/manual-special-signer/access", "GET", {}, editorCookie);
     res = makeResponse();
