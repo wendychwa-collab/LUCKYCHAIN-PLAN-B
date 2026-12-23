@@ -298,8 +298,9 @@ test("PostgreSQL-backed API, SoftHSM and all draw views share one immutable rele
       const ownerResponse = await fetch(base + "/api/v1/admin/draws", {
         headers: { cookie: "__Host-planb_admin_session=" + encodeURIComponent(ownerSessionToken) }
       });
-      assert.equal(ownerResponse.status, 200, "OWNER view must accept the synthetic QA Owner session");
-      const ownerDraw = (await ownerResponse.json()).draws.find(item => item.round === "20261229");
+      const ownerResponseBody = await ownerResponse.text();
+      assert.equal(ownerResponse.status, 200, "OWNER view must accept the synthetic QA Owner session: " + ownerResponseBody);
+      const ownerDraw = JSON.parse(ownerResponseBody).draws.find(item => item.round === "20261229");
       assert.equal(ownerDraw.releaseVersion, homepageDraw.releaseVersion);
       assert.deepEqual(ownerDraw.mainNumbers, homepageDraw.mainNumbers);
       assert.equal(ownerDraw.specialNumber, homepageDraw.specialNumber);
