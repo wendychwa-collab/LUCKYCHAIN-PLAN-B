@@ -80,13 +80,6 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
     assert.equal(res.status, 200);
     assert.match(res.data.secret, /^[A-Z2-7]+$/);
 
-    req = makeRequest("/api/v1/admin/auth/mfa/verify", "POST", {}, cookie);
-    res = makeResponse();
-    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ factorId: res.data?.factorId || "", code: "" }));
-    // Re-run enrollment to retain its factor identifier for the verification call.
-    req = makeRequest("/api/v1/admin/auth/mfa/enroll", "POST", {}, cookie);
-    res = makeResponse();
-    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ label: "Test phone" }));
     const factorId = res.data.factorId;
     const code = totp(res.data.secret);
     req = makeRequest("/api/v1/admin/auth/mfa/verify", "POST", {}, cookie);
