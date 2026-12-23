@@ -3,7 +3,7 @@
 import "../login/admin.css";
 import Link from "next/link";
 import AdminLogoutButton from "../admin-logout-button";
-import { ChangeEvent, useCallback, useEffect, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react";
 
 type Draw = {
   round: string;
@@ -81,7 +81,7 @@ export default function AdminDrawsPage() {
     inspectManifest(await file.text());
   }
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
