@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,6 +95,7 @@ export async function createPostgresStore({
       if (!result.rowCount) throw new Error("PostgreSQL application state update failed");
 
       for (const draw of state.draws || []) {
+        if (!draw.round || !Number.isFinite(Date.parse(draw.scheduledAt || ""))) continue;
         await client.query(
           `INSERT INTO draw_rounds(round_id,scheduled_at,state,current_release_version)
            VALUES ($1,$2,$3,$4)
@@ -111,6 +112,10 @@ export async function createPostgresStore({
         const payment = ticket.payment || {};
         const ticketId = String(ticket.ticketId || "");
         if (!ticketId) continue;
+        if (!Array.isArray(ticket.mainNumbers) || ticket.mainNumbers.length !== 6 ||
+            ticket.mainNumbers.some(number => !Number.isInteger(number) || number < 1 || number > 49) ||
+            !Number.isInteger(ticket.specialNumber) || ticket.specialNumber < 1 || ticket.specialNumber > 49 ||
+            ticket.mainNumbers.includes(ticket.specialNumber)) continue;
         const wallet = String(payment.wallet || "legacy-unbound").toLowerCase();
         const txHash = String(payment.txHash || ("legacy:" + ticketId)).toLowerCase();
         const paidAt = ticket.createdAt || payment.verifiedAt || new Date().toISOString();
@@ -121,7 +126,7 @@ export async function createPostgresStore({
           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13)
           ON CONFLICT (ticket_id) DO NOTHING`,
           [
-            ticketId, wallet, ticket.round ? String(ticket.round) : null,
+            ticketId, wallet, ticket.round && (state.draws || []).some(draw => String(draw.round) === String(ticket.round)) ? String(ticket.round) : null,
             ticket.mainNumbers || [], ticket.specialNumber,
             String(payment.amountWei || "0"), String(payment.currency || "unknown"),
             JSON.stringify(ticket.oddsSnapshot || { status: "payout-odds-not-configured" }),
@@ -132,6 +137,8 @@ export async function createPostgresStore({
       }
 
       for (const settlement of state.settlements || []) {
+        const ticketExists = await client.query("SELECT 1 FROM draw_tickets WHERE ticket_id = $1", [String(settlement.ticketId)]);
+        if (!ticketExists.rowCount) continue;
         const release = await client.query(
           "SELECT id FROM draw_release_versions WHERE round_id = $1 AND version = $2",
           [String(settlement.round), Number(settlement.drawVersion || 1)]
@@ -144,7 +151,7 @@ export async function createPostgresStore({
           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
           ON CONFLICT (idempotency_key) DO NOTHING`,
           [
-            settlement.id || crypto.randomUUID(), String(settlement.ticketId), String(settlement.round),
+            settlement.id || randomUUID(), String(settlement.ticketId), String(settlement.round),
             release.rows[0].id, Number(settlement.drawVersion || 1), String(settlement.rulesVersion),
             settlement.matchedMainNumbers || [], Boolean(settlement.specialMatched),
             String(settlement.prizeLevel || "NONE"), String(settlement.idempotencyKey), settlement.settledAt || new Date().toISOString()
@@ -206,7 +213,7 @@ export async function createPostgresStore({
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
         ON CONFLICT (round_id,version) DO NOTHING`,
         [
-          crypto.randomUUID(), String(round), Number(version), String(record.commitment),
+          randomUUID(), String(round), Number(version), String(record.commitment),
           String(process.env.OWNER_PUBLIC_KEY_FINGERPRINT || "fingerprint-not-configured"),
           record.mainNumbers, record.specialNumber, record.releasedAt
         ]
