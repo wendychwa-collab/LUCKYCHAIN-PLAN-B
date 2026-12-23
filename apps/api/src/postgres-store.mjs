@@ -182,6 +182,68 @@ export async function createPostgresStore({
     }
   }
 
+  async function queueCorrection({ round, fromVersion, toVersion, reason, manifest, actorId }) {
+    const client = await pool.connect();
+    const requestId = randomUUID();
+    try {
+      await client.query("BEGIN");
+      const roundRow = await client.query(
+        "SELECT current_release_version FROM draw_rounds WHERE round_id = $1 FOR UPDATE",
+        [String(round)]
+      );
+      if (!roundRow.rowCount || Number(roundRow.rows[0].current_release_version || 0) !== Number(fromVersion)) {
+        throw Object.assign(new Error("The current published draw version changed; reload before submitting a correction"), { statusCode: 409 });
+      }
+      const priorRelease = await client.query(
+        "SELECT 1 FROM draw_release_versions WHERE round_id = $1 AND version = $2",
+        [String(round), Number(fromVersion)]
+      );
+      if (!priorRelease.rowCount) throw Object.assign(new Error("The superseded draw version does not exist"), { statusCode: 409 });
+      const request = await client.query(
+        `INSERT INTO draw_correction_requests(
+          id,round_id,from_version,to_version,reason,manifest_digest,manifest,requested_by
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8) RETURNING id`,
+        [requestId, String(round), Number(fromVersion), Number(toVersion), String(reason).trim(),
+          String(manifest.commitment.value), JSON.stringify(manifest), String(actorId)]
+      );
+      await client.query(
+        "INSERT INTO draw_correction_events(id,request_id,event_type,actor_id,reason) VALUES ($1,$2,'submitted',$3,$4)",
+        [randomUUID(), request.rows[0].id, String(actorId), String(reason).trim()]
+      );
+      await client.query(
+        `INSERT INTO draw_manifest_queue(round_id,release_version,manifest,status)
+         VALUES ($1,$2,$3::jsonb,'queued')`,
+        [String(round), Number(toVersion), JSON.stringify(manifest)]
+      );
+      await client.query(
+        "INSERT INTO draw_correction_events(id,request_id,event_type,actor_id) VALUES ($1,$2,'queued',$3)",
+        [randomUUID(), request.rows[0].id, String(actorId)]
+      );
+      await client.query(
+        "UPDATE draw_rounds SET state = 'correction_pending', updated_at = now() WHERE round_id = $1",
+        [String(round)]
+      );
+      const stateResult = await client.query("SELECT state FROM planb_app_state WHERE singleton = TRUE FOR UPDATE");
+      const state = stateResult.rows[0].state;
+      const draw = (state.draws || []).find(item => String(item.round) === String(round));
+      if (draw) {
+        draw.correctionPending = true;
+        draw.correctionRequestId = requestId;
+      }
+      await client.query(
+        "UPDATE planb_app_state SET state = $1::jsonb, revision = revision + 1, updated_at = now() WHERE singleton = TRUE",
+        [JSON.stringify(state)]
+      );
+      await client.query("COMMIT");
+      return { id: requestId, round: String(round), fromVersion: Number(fromVersion), toVersion: Number(toVersion) };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async function saveQueuedManifest(round, manifest) {
     const version = Number(manifest.releaseVersion || 1);
     await pool.query(
@@ -276,7 +338,7 @@ export async function createPostgresStore({
         );
         if (!correction.rowCount) throw new Error("Correction release has no immutable correction request");
         await client.query(
-          "INSERT INTO draw_correction_events(id,request_id,event_type,actor_id) VALUES ($1,$2,'released','softhsm-worker')",
+          "INSERT INTO draw_correction_events(id,request_id,event_type,actor_id) VALUES ($1,$2,'released','softhsm-worker') ON CONFLICT (request_id,event_type) DO NOTHING",
           [randomUUID(), correction.rows[0].id]
         );
       }
@@ -340,6 +402,32 @@ export async function createPostgresStore({
             result.prizeLevel, result.idempotencyKey
           ]
         );
+        const reconciliation = inserted.rowCount
+          ? inserted.rows[0]
+          : (await client.query("SELECT id FROM ticket_reconciliations WHERE idempotency_key = $1", [result.idempotencyKey])).rows[0];
+        if (Number(version) > 1 && reconciliation?.id) {
+          const previousCredits = await client.query(
+            `SELECT id,amount_atomic,currency_code FROM prize_ledger_entries
+             WHERE ticket_id = $1 AND entry_type = 'PRIZE_CREDIT'
+               AND reconciliation_id IN (
+                 SELECT id FROM ticket_reconciliations WHERE round_id = $2 AND release_version < $3
+               )`,
+            [result.ticketId, String(round), Number(version)]
+          );
+          for (const credit of previousCredits.rows) {
+            await client.query(
+              `INSERT INTO prize_ledger_entries(
+                id,ticket_id,reconciliation_id,entry_type,amount_atomic,currency_code,idempotency_key,reverses_entry_id
+              ) VALUES ($1,$2,$3,'REVERSAL',$4,$5,$6,$7)
+              ON CONFLICT (reverses_entry_id) WHERE reverses_entry_id IS NOT NULL DO NOTHING`,
+              [
+                randomUUID(), result.ticketId, reconciliation.id,
+                (-BigInt(credit.amount_atomic)).toString(), credit.currency_code,
+                "reversal:" + credit.id + ":" + release.rows[0].id, credit.id
+              ]
+            );
+          }
+        }
         if (inserted.rowCount && !known.has(result.idempotencyKey)) {
           state.settlements.push({
             ...result,
@@ -355,6 +443,7 @@ export async function createPostgresStore({
         draw.status = "completed";
         draw.releaseVersion = Number(version);
         draw.completedAt = releaseRecord.releasedAt;
+        draw.correctionPending = false;
       }
       await client.query(
         "UPDATE planb_app_state SET state = $1::jsonb, revision = revision + 1, updated_at = now() WHERE singleton = TRUE",
@@ -364,6 +453,18 @@ export async function createPostgresStore({
         "UPDATE draw_rounds SET state = 'released', current_release_version = $2, updated_at = now() WHERE round_id = $1",
         [String(round), Number(version)]
       );
+      if (Number(version) > 1) {
+        const correction = await client.query(
+          "SELECT id FROM draw_correction_requests WHERE round_id = $1 AND to_version = $2",
+          [String(round), Number(version)]
+        );
+        if (correction.rowCount) {
+          await client.query(
+            "INSERT INTO draw_correction_events(id,request_id,event_type,actor_id) VALUES ($1,$2,'reconciled','settlement-worker') ON CONFLICT (request_id,event_type) DO NOTHING",
+            [randomUUID(), correction.rows[0].id]
+          );
+        }
+      }
       await client.query("COMMIT");
       return { round: String(round), version: Number(version), ticketCount: ticketRows.rowCount, insertedCount };
     } catch (error) {
@@ -414,6 +515,7 @@ export async function createPostgresStore({
     loadState,
     saveState,
     withAdvisoryLock,
+    queueCorrection,
     saveQueuedManifest,
     rejectQueuedManifest,
     listQueuedManifests,
