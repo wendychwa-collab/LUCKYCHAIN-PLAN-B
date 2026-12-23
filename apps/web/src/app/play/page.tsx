@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAccount, useSendTransaction } from "wagmi";
 import Link from "next/link";
 import WalletIdentity from "../wallet-identity";
-import { animalGlyph, getNumberInfo } from "../number-calendar";
+import { getNumberInfo } from "../number-calendar";
 import type { ElementName } from "../number-calendar";
 import "./play.css";
 
@@ -63,11 +63,9 @@ export default function PlayPage() {
       disabled={disabled}
       onClick={() => mode === "main" ? toggleMainNumber(number) : toggleSpecialNumber(number)}
       aria-pressed={selected}
-      aria-label={`${number}號，${info.stemBranch}，五行${info.element}，${info.animal}`}
-      title={`${number} · ${info.stemBranch} · ${info.animal} · ${info.element}行`}>
+      aria-label={`${number}號`}
+      title={`${number}號`}>
       <span className="ball-number">{String(number).padStart(2,"0")}</span>
-      <span className="ball-ganzhi">{info.stemBranch}</span>
-      <span className="ball-animal">{animalGlyph[info.animal]}</span>
     </button>;
   }
 
