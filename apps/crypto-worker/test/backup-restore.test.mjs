@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { restoreArchiveSafely, validateArchive, validateArchiveEntries } from "../../api/src/backup-archive.mjs";
+import { createFileManifest, verifyArchiveManifest } from "../../api/src/backup-file-manifest.mjs";
 
 function runTar(args, input = null, collectStdout = false) {
   return new Promise((resolvePromise, reject) => {
@@ -109,4 +110,28 @@ test("archive digest mismatch is rejected after authenticated decryption", () =>
   const encrypted = encryptArchive(Buffer.from("synthetic archive"), key);
   encrypted.sha256 = "0".repeat(64);
   assert.throws(() => decryptArchive(encrypted, key), /SHA-256 mismatch/);
+});
+
+test("file manifest verifies count, relative paths, sizes and SHA-256", async t => {
+  const root = await mkdtemp(join(tmpdir(), "planb-file-manifest-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = join(root, "source");
+  await mkdir(join(source, "tokens"), { recursive: true });
+  await mkdir(join(source, "softhsm"), { recursive: true });
+  await mkdir(join(source, "keys"), { recursive: true });
+  await writeFile(join(source, "tokens", "token.db"), "token-fixture");
+  await writeFile(join(source, "softhsm", "config"), "config-fixture");
+  await writeFile(join(source, "keys", "key.pub"), "public-fixture");
+  await writeFile(join(source, "plan-b.json"), "{}");
+  await writeFile(join(source, "admin-auth.json"), "{}");
+  const entries = ["tokens", "softhsm", "keys", "plan-b.json", "admin-auth.json"];
+  const manifest = await createFileManifest(source, entries);
+  const archive = await runTar(["-czf", "-", "-C", source, ...entries], null, true);
+  assert.equal(manifest.fileCount, 5);
+  assert.deepEqual(await verifyArchiveManifest(archive, manifest), { fileCount: 5, verified: true });
+  const tampered = structuredClone(manifest);
+  tampered.files[0].sha256 = "0".repeat(64);
+  await assert.rejects(() => verifyArchiveManifest(archive, tampered), /manifest mismatch/i);
+  const wrongCount = { ...manifest, fileCount: manifest.fileCount + 1 };
+  await assert.rejects(() => verifyArchiveManifest(archive, wrongCount), /count does not match/i);
 });
