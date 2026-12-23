@@ -9,7 +9,7 @@ if (!inputPath || !publicKeyPath || !ownerPrivateKeyPath || !releaseAtArg || !ou
   throw new Error("Usage: node scripts/prepare-draw.mjs draw.json public.pem owner-private.asc YYYY-MM-DD manifest.json (21:00 GMT+8)");
 }
 // Accept YYYY-MM-DD and pin it to 21:00:00 Asia/Taipei (UTC+8), or an explicit ISO timestamp.
-const releaseAt = /^\\d{4}-\\d{2}-\\d{2}$/.test(releaseAtArg)
+const releaseAt = /^\d{4}-\d{2}-\d{2}$/.test(releaseAtArg)
   ? new Date(releaseAtArg + "T21:00:00+08:00")
   : new Date(releaseAtArg);
 if (Number.isNaN(releaseAt.getTime()) || releaseAt.getTime() <= Date.now()) throw new Error("releaseAt must be a future timestamp");
