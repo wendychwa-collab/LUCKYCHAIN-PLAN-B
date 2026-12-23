@@ -17,6 +17,8 @@ type Purchase = {
   round?: string;
   drawScheduledAt?: string;
   settlement?: {
+    drawVersion?: number;
+    round?: string;
     prizeLevel: "FIRST" | "SECOND" | "NONE";
     matchedMainNumbers: number[];
     specialMatched: boolean;
@@ -160,6 +162,7 @@ export default function AccountPage() {
                     <div className="wallet-draw-check">
                       <span>服务器结算状态</span>
                       <strong className={!purchase.settlement ? "is-pending" : purchase.settlement.prizeLevel === "NONE" ? "is-no-prize" : "is-prize"}>{!purchase.settlement ? "待服务器正式结算" : purchase.settlement.prizeLevel === "FIRST" ? "一等奖" : purchase.settlement.prizeLevel === "SECOND" ? "二等奖" : "未中奖"}</strong>
+                      {purchase.settlement?.drawVersion != null && <small>核对正式开奖版本：V{purchase.settlement.drawVersion}</small>}
                     </div>
                     {purchase.settlement?.payoutStatus === "pending-prize-amount-rule" && <p className="wallet-official-result">服务器已完成中奖核对；奖金规则或入账尚未启用，当前未派发奖金。</p>}
                     {purchase.settlement?.payoutStatus === "credited-testnet-ledger" && <p className="wallet-official-result">测试网奖金已记入平台账本：{purchase.settlement.payoutAmountAtomic ?? "—"} 最小单位 {purchase.settlement.payoutCurrency ?? "tBNB"}。此记录不是链上转账或提现。</p>}
