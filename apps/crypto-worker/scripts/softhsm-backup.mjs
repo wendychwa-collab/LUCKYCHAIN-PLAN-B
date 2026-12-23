@@ -37,8 +37,19 @@ function runTar(args, input = null, collectStdout = false) {
 }
 
 async function archiveToken() {
-  const archive = await runTar(["-czf", "-", "-C", dataDir, "tokens", "softhsm", "keys"], null, true);
-  if (!archive.length) throw new Error("SoftHSM token archive is empty");
+  // Keep key material and all application state together across ephemeral
+  // container replacement. Never rotate the database backup from a partial
+  // local filesystem snapshot.
+  const required = ["tokens", "softhsm", "keys", "plan-b.json", "admin-auth.json"];
+  const optional = ["queue", "released", "audit.ndjson"];
+  for (const path of required) await stat(resolve(dataDir, path));
+  const entries = [...required];
+  for (const path of optional) {
+    try { await stat(resolve(dataDir, path)); entries.push(path); }
+    catch (error) { if (error?.code !== "ENOENT") throw error; }
+  }
+  const archive = await runTar(["-czf", "-", "-C", dataDir, ...entries], null, true);
+  if (!archive.length) throw new Error("SoftHSM and application-state archive is empty");
   return archive;
 }
 
@@ -64,6 +75,9 @@ try {
         throw new Error("SoftHSM backup archive integrity check failed");
       }
       await restoreToken(archive);
+      for (const path of ["tokens", "softhsm", "keys", "plan-b.json", "admin-auth.json"]) {
+        await stat(resolve(dataDir, path));
+      }
       process.stdout.write("RESTORED=1\n");
     }
   } else if (mode === "save") {

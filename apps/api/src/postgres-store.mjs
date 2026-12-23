@@ -75,6 +75,9 @@ export async function createPostgresStore({
             [createHash("sha256").update(raw).digest("hex"), raw, JSON.stringify(counts)]
           );
         } catch (error) {
+          if (error?.code === "ENOENT" && process.env.PLANB_ALLOW_EMPTY_STATE_INIT !== "true") {
+            throw new Error("Legacy JSON state file is missing; refusing to initialize an empty PostgreSQL state. Export and verify the original state first, or explicitly opt into a brand-new empty staging environment with PLANB_ALLOW_EMPTY_STATE_INIT=true.");
+          }
           if (error?.code !== "ENOENT") throw new Error("Legacy JSON import refused: " + error.message);
         }
       }
