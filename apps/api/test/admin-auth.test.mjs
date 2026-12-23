@@ -113,6 +113,13 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
     assert.equal(res.status, 200);
     assert.equal(res.data.metrics.activeAdmins, 1);
 
+    req = makeRequest("/api/v1/admin/owner/status", "GET", {}, authenticatedCookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({}));
+    assert.equal(res.status, 200);
+    assert.equal(res.data.isCurrentOwner, true);
+    assert.ok(res.data.ownerAdminId);
+
     req = makeRequest("/api/v1/admin/audit/events?limit=50&offset=0&source=all");
     req.headers.cookie = authenticatedCookie;
     res = makeResponse();
