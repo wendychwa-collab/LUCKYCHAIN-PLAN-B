@@ -16,6 +16,8 @@ type Draw = {
   mainNumbers?: number[];
   specialNumber?: number;
   releasedAt?: string;
+  releaseVersion?: number;
+  correctionPending?: boolean;
 };
 
 function taipeiTime(value: string) {
