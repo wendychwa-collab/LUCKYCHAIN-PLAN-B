@@ -113,6 +113,52 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
     assert.equal(res.status, 200);
     assert.equal(res.data.metrics.activeAdmins, 1);
 
+    // Prize-pool modes are mutually exclusive and the wallet mode reads the configured BNB testnet address.
+    req = makeRequest("/api/v1/admin/prize-pool", "GET", {}, authenticatedCookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({}));
+    assert.equal(res.status, 200);
+    assert.equal(res.data.config.mode, "manual");
+
+    req = makeRequest("/api/v1/admin/prize-pool", "PUT", {}, authenticatedCookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ mode: "wallet", walletAddress: "0x0000000000000000000000000000000000000001" }));
+    assert.equal(res.status, 200);
+    assert.equal(res.data.config.mode, "wallet");
+
+    const originalFetch = globalThis.fetch;
+    const originalRpcUrl = process.env.PLANB_TESTNET_RPC_URL;
+    try {
+      process.env.PLANB_TESTNET_RPC_URL = "https://rpc.example.test";
+      globalThis.fetch = async () => ({ ok: true, json: async () => ({ jsonrpc: "2.0", id: 1, result: "0x16345785d8a0000" }) });
+      req = makeRequest("/api/v1/prize-pool/current");
+      res = makeResponse();
+      await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({}));
+      assert.equal(res.status, 200);
+      assert.equal(res.data.verifiedOnChain, true);
+      assert.equal(res.data.snapshot.currency_code, "tBNB");
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalRpcUrl === undefined) delete process.env.PLANB_TESTNET_RPC_URL;
+      else process.env.PLANB_TESTNET_RPC_URL = originalRpcUrl;
+    }
+
+    req = makeRequest("/api/v1/admin/prize-pool", "POST", {}, authenticatedCookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ poolDate: "2026-12-23", amount: "1250.50", currencyCode: "USDT", sourceNote: "Test" }));
+    assert.equal(res.status, 409);
+
+    req = makeRequest("/api/v1/admin/prize-pool", "PUT", {}, authenticatedCookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ mode: "manual" }));
+    assert.equal(res.status, 200);
+
+    req = makeRequest("/api/v1/admin/prize-pool", "POST", {}, authenticatedCookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ poolDate: "2026-12-23", amount: "1250.50", currencyCode: "USDT", sourceNote: "Test" }));
+    assert.equal(res.status, 201);
+    assert.equal(res.data.snapshot.currency_code, "USDT");
+
     req = makeRequest("/api/v1/admin/users");
     req.headers.cookie = authenticatedCookie;
     res = makeResponse();
