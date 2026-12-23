@@ -7,6 +7,7 @@ import { randomUUID, timingSafeEqual, createHash } from "node:crypto";
 import * as openpgp from "openpgp";
 import { PROJECT_ID, calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
 import { handleAdminAuthRoute, authorizeAdminSession, recordAdminAudit } from "./admin-auth.mjs";
+import { paginateWalletTickets } from "./history-pagination.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const port = Number(process.env.PORT || 4000);
@@ -192,38 +193,6 @@ async function readReleased(round) {
     if (error?.code === "ENOENT") return null;
     throw error;
   }
-}
-function paginateWalletTickets(allTickets, url) {
-  const rawLimit = Number(url.searchParams.get("limit") || 6);
-  if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 50) {
-    throw Object.assign(new Error("limit must be an integer between 1 and 50"), { statusCode: 400 });
-  }
-  const cursorText = url.searchParams.get("cursor");
-  let cursor = null;
-  if (cursorText) {
-    try {
-      cursor = JSON.parse(Buffer.from(cursorText, "base64url").toString("utf8"));
-      if (!cursor || typeof cursor.createdAt !== "string" || typeof cursor.ticketId !== "string" ||
-          !Number.isFinite(Date.parse(cursor.createdAt)) || !cursor.ticketId) throw new Error("invalid");
-    } catch {
-      throw Object.assign(new Error("The wallet history cursor is invalid"), { statusCode: 400 });
-    }
-  }
-  const ordered = [...allTickets].sort((a, b) =>
-    String(b.createdAt).localeCompare(String(a.createdAt)) ||
-    String(b.ticketId).localeCompare(String(a.ticketId))
-  );
-  const remaining = cursor ? ordered.filter(ticket =>
-    String(ticket.createdAt) < cursor.createdAt ||
-    (String(ticket.createdAt) === cursor.createdAt && String(ticket.ticketId) < cursor.ticketId)
-  ) : ordered;
-  const page = remaining.slice(0, rawLimit);
-  const hasMore = remaining.length > page.length;
-  const last = page.at(-1);
-  const nextCursor = hasMore && last
-    ? Buffer.from(JSON.stringify({ createdAt: last.createdAt, ticketId: last.ticketId })).toString("base64url")
-    : null;
-  return { items: page, totalCount: ordered.length, nextCursor, limit: rawLimit };
 }
 
 const TESTNET_CHAIN_ID = 97;
