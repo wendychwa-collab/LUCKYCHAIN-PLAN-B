@@ -5,9 +5,9 @@ permissions:
 
 on:
   push:
-    branches: [main]
+    branches: [main, deploy/secure-single-instance-staging]
   pull_request:
-    branches: [main]
+    branches: [main, deploy/secure-single-instance-staging]
 jobs:
   web-build:
     runs-on: ubuntu-latest
