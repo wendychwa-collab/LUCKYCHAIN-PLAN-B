@@ -9,7 +9,8 @@ import "./play.css";
 
 const range = Array.from({ length: 49 }, (_, i) => i + 1);
 type PrizePool = { poolDate: string; snapshot: null | { amount: string; currency_code: string; created_at: string; source_note: string }; verifiedOnChain: boolean };
-type PaymentConfig = { chainId: number; currency: "tBNB"; unitPriceWei: string; paymentAddress: string };\ntype Ticket = { ticketId: string; mainNumbers: number[]; specialNumber: number; payment: { txHash: string; amountWei: string; chainId: number }; createdAt: string; status: string };
+type PaymentConfig = { chainId: number; currency: "tBNB"; unitPriceWei: string; paymentAddress: string };
+type Ticket = { ticketId: string; mainNumbers: number[]; specialNumber: number; payment: { txHash: string; amountWei: string; chainId: number }; createdAt: string; status: string };
 type SelectionMode = "main" | "special";
 const elementClass: Record<ElementName,string> = { 木:"wood",火:"fire",土:"earth",金:"metal",水:"water" };
 
@@ -20,7 +21,8 @@ export default function PlayPage() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [pool, setPool] = useState<PrizePool | null>(null);
-  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);\n  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
+  const [tickets, setTickets] = useState<Ticket[]>([]);
   const { address: connectedAddress, chainId, isConnected } = useAccount();
   const { sendTransactionAsync } = useSendTransaction();
   const [busy, setBusy] = useState(false);
@@ -39,7 +41,17 @@ export default function PlayPage() {
     return () => { active = false; };
   }, []);
 
-  useEffect(() => {\n    if (!isConnected || !connectedAddress) { setTickets([]); return; }\n    let active = true;\n    fetch("/api/v1/testnet/tickets?wallet=" + encodeURIComponent(connectedAddress), { cache: "no-store" })\n      .then(async response => { if (!response.ok) throw new Error("無法讀取投注紀錄"); return response.json() as Promise<{tickets: Ticket[]}>; })\n      .then(data => { if (active) setTickets(data.tickets || []); })\n      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "投注紀錄讀取失敗"); });\n    return () => { active = false; };\n  }, [isConnected, connectedAddress]);\n\n  function renderNumberBall(number: number) {
+  useEffect(() => {
+    if (!isConnected || !connectedAddress) { setTickets([]); return; }
+    let active = true;
+    fetch("/api/v1/testnet/tickets?wallet=" + encodeURIComponent(connectedAddress), { cache: "no-store" })
+      .then(async response => { if (!response.ok) throw new Error("無法讀取投注紀錄"); return response.json() as Promise<{tickets: Ticket[]}>; })
+      .then(data => { if (active) setTickets(data.tickets || []); })
+      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "投注紀錄讀取失敗"); });
+    return () => { active = false; };
+  }, [isConnected, connectedAddress]);
+
+  function renderNumberBall(number: number) {
     const info = getNumberInfo(number, calendarDate);
     const isMain = mainNumbers.includes(number);
     const isSpecial = specialNumber === number;
@@ -101,7 +113,8 @@ export default function PlayPage() {
       const response = await fetch("/api/v1/testnet/payments/verify", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chainId: 97, txHash, wallet: connectedAddress, mainNumbers: sortedMain, specialNumber }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "鏈上付款驗證未完成；請保留交易哈希並聯絡管理員，勿重複付款。交易：" + txHash);
-      setTickets(old => [payload as Ticket, ...old.filter(ticket => ticket.ticketId !== payload.ticketId)]);\n      setNotice("測試網付款已驗證，注單 " + payload.ticketId + " 已建立並保存。金額：0.0001 tBNB。交易：" + txHash);
+      setTickets(old => [payload as Ticket, ...old.filter(ticket => ticket.ticketId !== payload.ticketId)]);
+      setNotice("測試網付款已驗證，注單 " + payload.ticketId + " 已建立並保存。金額：0.0001 tBNB。交易：" + txHash);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "測試網付款未完成"); }
     finally { setBusy(false); }
   }
@@ -148,7 +161,8 @@ export default function PlayPage() {
           <div className="ticket-row"><span>目前網絡</span><b>{chainId === 97 ? "BNB Testnet ✓" : "非測試網，禁止付款"}</b></div>
           <button className="ticket-submit" disabled={busy || !isConnected || !connectedAddress || !paymentConfig || chainId!==97 || mainNumbers.length!==6 || specialNumber===null} onClick={()=>void submitGameWager()}>{busy?"等待鏈上確認…":"支付 0.0001 tBNB 並建立注單"}</button>
           {!isConnected && <Link className="ticket-login-link" href="/account">連接錢包 ↗</Link>}
-          <small>僅供 BNB Testnet 技術測試。每組完整七球收取 0.0001 tBNB；測試幣無真實價值。請勿使用 BNB 主網或真實資金。</small>\n          {isConnected && <section className="ticket-history"><h3>我的投注紀錄（{tickets.length}）</h3>{tickets.length === 0 ? <p>尚無已驗證付款的注單。</p> : tickets.map(ticket => <article key={ticket.ticketId}><b>{ticket.mainNumbers.map(n=>String(n).padStart(2,"0")).join(" · ")}　特码 {String(ticket.specialNumber).padStart(2,"0")}</b><small>{ticket.ticketId} · {new Date(ticket.createdAt).toLocaleString("zh-CN")}</small><small>已驗證付款 · 0.0001 tBNB · {ticket.payment.txHash.slice(0,10)}…</small></article>)}</section>}
+          <small>僅供 BNB Testnet 技術測試。每組完整七球收取 0.0001 tBNB；測試幣無真實價值。請勿使用 BNB 主網或真實資金。</small>
+          {isConnected && <section className="ticket-history"><h3>我的投注紀錄（{tickets.length}）</h3>{tickets.length === 0 ? <p>尚無已驗證付款的注單。</p> : tickets.map(ticket => <article key={ticket.ticketId}><b>{ticket.mainNumbers.map(n=>String(n).padStart(2,"0")).join(" · ")}　特码 {String(ticket.specialNumber).padStart(2,"0")}</b><small>{ticket.ticketId} · {new Date(ticket.createdAt).toLocaleString("zh-CN")}</small><small>已驗證付款 · 0.0001 tBNB · {ticket.payment.txHash.slice(0,10)}…</small></article>)}</section>}
         </aside>
       </div>
       <section className="play-rules"><h2>玩法與公平性說明</h2><div><p><b>號碼範圍</b> 01–49；選擇六個不同平码，再選一個不同的特码。</p><p><b>正式隨機機制</b> 正式開獎規劃使用鏈上 VRF；快速選號僅供玩家自行挑選號碼，正式開獎結果以鏈上 VRF 為準。</p><p><b>獎池資訊</b> 今日獎池以平台公布快照展示，未標示鏈上驗證前不代表鏈上合約資產餘額。</p><p><b>測試網價格</b> 每組完整七球為 0.0001 tBNB；只接受 Chain ID 97，主網及其他網絡一律拒絕。</p></div></section>
