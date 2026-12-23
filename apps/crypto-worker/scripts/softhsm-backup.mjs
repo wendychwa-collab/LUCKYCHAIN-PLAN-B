@@ -58,7 +58,9 @@ try {
     } else {
       const row = result.rows[0];
       if (row.key_fingerprint !== keyFingerprint) throw new Error("SoftHSM backup key fingerprint does not match the configured secret");
+      const manifestBytes = Buffer.from(JSON.stringify(row.file_manifest));
       const decipher = createDecipheriv("aes-256-gcm", key, row.iv);
+      decipher.setAAD(manifestBytes);
       decipher.setAuthTag(row.auth_tag);
       const archive = Buffer.concat([decipher.update(row.ciphertext), decipher.final()]);
       if (createHash("sha256").update(archive).digest("hex") !== row.archive_sha256) {
@@ -75,6 +77,7 @@ try {
     const { archive, manifest } = await archiveToken();
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, iv);
+    cipher.setAAD(Buffer.from(JSON.stringify(manifest)));
     const ciphertext = Buffer.concat([cipher.update(archive), cipher.final()]);
     const authTag = cipher.getAuthTag();
     const archiveSha256 = createHash("sha256").update(archive).digest("hex");
