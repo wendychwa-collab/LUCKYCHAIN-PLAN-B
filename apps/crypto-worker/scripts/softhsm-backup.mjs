@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { spawn } from "node:child_process";
 import { mkdir, stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { createPostgresStore } from "../../api/src/postgres-store.mjs";
+import { createSoftHsmBackupStore } from "../../api/src/postgres-backup-store.mjs";
 
 const mode = process.argv[2];
 const dataDir = resolve(process.argv[3] || process.env.PLANB_PERSISTENT_DIR || "/var/data");
@@ -10,14 +10,7 @@ const keyHex = String(process.env.SOFTHSM_BACKUP_KEY || "");
 if (!/^[a-fA-F0-9]{64}$/.test(keyHex)) throw new Error("SOFTHSM_BACKUP_KEY must be a 32-byte hex secret");
 const key = Buffer.from(keyHex, "hex");
 const keyFingerprint = createHash("sha256").update(key).digest("hex");
-const defaultState = {
-  settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" },
-  draws: [], payments: [], tickets: [], settlements: []
-};
-const store = await createPostgresStore({
-  legacyStatePath: process.env.PLANB_DATA_FILE || "./data/plan-b.json",
-  defaultState
-});
+const store = await createSoftHsmBackupStore();
 
 function runTar(args, input = null, collectStdout = false) {
   return new Promise((resolvePromise, reject) => {
@@ -64,7 +57,7 @@ try {
       "SELECT ciphertext,iv,auth_tag,key_fingerprint,archive_sha256 FROM softhsm_backup WHERE singleton = TRUE"
     );
     if (!result.rowCount) {
-      process.stdout.write("RESTORED=0\n");
+      process.stdout.write("RESTORED=0\\n");
     } else {
       const row = result.rows[0];
       if (row.key_fingerprint !== keyFingerprint) throw new Error("SoftHSM backup key fingerprint does not match the configured secret");
@@ -78,7 +71,7 @@ try {
       for (const path of ["tokens", "softhsm", "keys", "plan-b.json", "admin-auth.json"]) {
         await stat(resolve(dataDir, path));
       }
-      process.stdout.write("RESTORED=1\n");
+      process.stdout.write("RESTORED=1\\n");
     }
   } else if (mode === "save") {
     for (const path of ["tokens", "softhsm", "keys"]) await stat(resolve(dataDir, path));
@@ -96,7 +89,7 @@ try {
          updated_at = now()`,
       [ciphertext, iv, authTag, keyFingerprint, createHash("sha256").update(archive).digest("hex")]
     );
-    process.stdout.write("BACKUP_SAVED=1\n");
+    process.stdout.write("BACKUP_SAVED=1\\n");
   } else {
     throw new Error("Usage: softhsm-backup.mjs restore|save [data-directory]");
   }
