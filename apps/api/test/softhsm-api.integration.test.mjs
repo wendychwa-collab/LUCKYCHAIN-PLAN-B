@@ -67,7 +67,7 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
       NODE_OPTIONS: "--import=" + testClockPath,
       PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 3500)
     };
-    run(process.execPath, ["scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
+    run(process.execPath, ["--import", join(workerDir, "test", "test-clock-now-only.mjs"), "scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
       env: { ...acceleratedEnv, OWNER_TEST: "1", PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 3500) }
     });
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
