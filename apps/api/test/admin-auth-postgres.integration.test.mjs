@@ -157,6 +157,13 @@ test("real admin JSON import, normalized persistence, save and reconnect preserv
   assert.equal(afterRestart.ownerAdminId, adminId);
   assert.equal(afterRestart.sessions[0].tokenHash, fixture.sessions[0].tokenHash);
   assert.equal(afterRestart.audit[0].action, "owner.synthetic.after-save");
-  await assert.rejects(() => reopened.importLegacyJson(file), /already exists|overwrite/i);
+  const idempotent = await reopened.importLegacyJson(file);
+  assert.equal(idempotent.alreadyImported, true, "same source hash is an idempotent no-op");
+  const changedFile = join(dir, "admin-auth-changed.json");
+  await writeFile(changedFile, JSON.stringify({ ...fixture, audit: [...fixture.audit, {
+    id: randomUUID(), at: new Date().toISOString(), actorId: adminId,
+    actor: "synthetic-owner", action: "owner.synthetic.changed-source", detail: {}
+  }] }), { mode: 0o600 });
+  await assert.rejects(() => reopened.importLegacyJson(changedFile), /already exists|overwrite/i);
   await reopened.close();
 });
