@@ -32,7 +32,8 @@ async function getOwnerPublicKey() {
 }
 
 async function recoverExistingRelease(file, manifest, round, ownerPublicKey) {
-  const outputPath = join(releasedDir, round + ".json");
+  const version = Number(manifest.releaseVersion || 1);
+  const outputPath = join(releasedDir, version > 1 ? round + ".v" + version + ".json" : round + ".json");
   let released;
   try {
     released = JSON.parse(await readFile(outputPath, "utf8"));
@@ -51,6 +52,7 @@ async function recoverExistingRelease(file, manifest, round, ownerPublicKey) {
     released.signedManifest?.releaseAt === manifest.releaseAt;
 
   if (!sameSignedManifest ||
+      Number(released.releaseVersion || 1) !== version ||
       String(released.round) !== round ||
       released.scheduledAt !== manifest.releaseAt ||
       released.commitment !== calculated ||
@@ -59,8 +61,8 @@ async function recoverExistingRelease(file, manifest, round, ownerPublicKey) {
   }
 
   if (postgresStore) await postgresStore.withAdvisoryLock(async () => {
-    await postgresStore.saveReleaseRecord(round, 1, released);
-    const outcome = await postgresStore.reconcileRound(round, 1, released);
+    await postgresStore.saveReleaseRecord(round, version, released);
+    const outcome = await postgresStore.reconcileRound(round, version, released);
     console.log("Recovered release and reconciled tickets:", outcome);
   });
   await rename(join(queueDir, file), join(queueDir, file + ".released"));
@@ -79,6 +81,12 @@ async function processManifest(file) {
   if (!/^\d{1,32}$/.test(round) || BigInt(round) <= 0n) throw new Error("Signed round identifier is invalid");
   const releaseAt = Date.parse(manifest.releaseAt);
   if (!Number.isFinite(releaseAt)) throw new Error("Signed releaseAt timestamp is invalid");
+  const releaseVersion = Number(manifest.releaseVersion || 1);
+  if (!Number.isInteger(releaseVersion) || releaseVersion < 1 ||
+      (releaseVersion === 1 && manifest.supersedesVersion != null) ||
+      (releaseVersion > 1 && Number(manifest.supersedesVersion) !== releaseVersion - 1)) {
+    throw new Error("Signed draw release version or superseded version is invalid");
+  }
 
   if (await recoverExistingRelease(file, manifest, round, ownerPublicKey)) return;
   if (Date.now() < releaseAt) return;
@@ -95,6 +103,8 @@ async function processManifest(file) {
     schema: "planb.released-draw.v1",
     project: manifest.project,
     round: validated.round,
+    releaseVersion,
+    supersedesVersion: releaseVersion > 1 ? releaseVersion - 1 : null,
     mainNumbers: validated.mainNumbers,
     specialNumber: validated.specialNumber,
     nonce: validated.nonce,
@@ -105,7 +115,9 @@ async function processManifest(file) {
   };
 
   await mkdir(releasedDir, { recursive: true, mode: 0o700 });
-  const outputPath = join(releasedDir, validated.round + ".json");
+  const outputPath = join(releasedDir, releaseVersion > 1
+    ? validated.round + ".v" + releaseVersion + ".json"
+    : validated.round + ".json");
   const tempPath = outputPath + ".tmp-" + randomUUID();
   try {
     await writeFile(tempPath, JSON.stringify(released, null, 2), { flag: "wx", mode: 0o600 });
@@ -114,8 +126,8 @@ async function processManifest(file) {
     await unlink(tempPath).catch(() => {});
   }
   if (postgresStore) await postgresStore.withAdvisoryLock(async () => {
-    await postgresStore.saveReleaseRecord(validated.round, 1, released);
-    const outcome = await postgresStore.reconcileRound(validated.round, 1, released);
+    await postgresStore.saveReleaseRecord(validated.round, releaseVersion, released);
+    const outcome = await postgresStore.reconcileRound(validated.round, releaseVersion, released);
     console.log("Automatically reconciled released draw:", outcome);
   });
   await rename(queuePath, queuePath + ".released");
