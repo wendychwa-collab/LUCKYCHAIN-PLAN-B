@@ -168,33 +168,19 @@ export default function AccountPage() {
             {loading ? <p className="wallet-intro">正在讀取交易紀錄…</p> : !summary?.purchases?.length ? <p className="wallet-intro">目前沒有已驗證的投注付款紀錄。完成測試網付款後，完整注單編號、鏈路哈希及付款時間會顯示在這裡。</p> : (
               <div className="wallet-purchase-list">
                 {summary.purchases.map(purchase => <article className="wallet-purchase-item" key={purchase.ticketId}>
-                  {(() => {
-                    const officialDraw = purchase.round ? drawResults.find(draw => draw.round === purchase.round && draw.status === "completed" && Array.isArray(draw.mainNumbers) && Number.isInteger(draw.specialNumber)) : undefined;
-                    const matchedMain = purchase.settlement?.matchedMainNumbers ??
-                      (officialDraw ? purchase.mainNumbers.filter(number => officialDraw.mainNumbers!.includes(number)) : []);
-                    const specialMatched = purchase.settlement?.specialMatched ??
-                      Boolean(officialDraw && purchase.specialNumber === officialDraw.specialNumber);
-                    const prize = purchase.settlement
-                      ? purchase.settlement.prizeLevel === "FIRST" ? "一等奖"
-                        : purchase.settlement.prizeLevel === "SECOND" ? "二等奖" : "未中奖"
-                      : officialDraw && matchedMain.length === 6 ? "一等奖"
-                        : officialDraw && matchedMain.length === 5 && specialMatched ? "二等奖" : "未中奖";
-                    const checked = Boolean(purchase.settlement || officialDraw);
-                    return <>
-                      <div className="wallet-purchase-top"><strong>投注紀錄 · {purchase.round ? "第 " + purchase.round + " 期" : "历史记录未绑定期数"}</strong><span>已驗證付款</span></div>
-                      <div className="wallet-purchase-selection">
-                        <p><b>平码</b> <span>{purchase.mainNumbers.map(n=><em key={n} className={checked && matchedMain.includes(n) ? "wallet-hit-number" : ""}>{String(n).padStart(2,"0")}</em>)}</span></p>
-                        <p><b>特码</b> <em className={checked && specialMatched ? "wallet-hit-number" : ""}>{String(purchase.specialNumber).padStart(2,"0")}</em></p>
-                      </div>
-                      <div className="wallet-draw-check">
-                        <span>官方开奖核对</span>
-                        <strong className={!checked ? "is-pending" : prize === "未中奖" ? "is-no-prize" : "is-prize"}>{!checked ? "等待开奖 / 暂无法核对" : prize}</strong>
-                      </div>
-                      {officialDraw && <p className="wallet-official-result">官方第 {officialDraw.round} 期：{officialDraw.mainNumbers!.map(n=>String(n).padStart(2,"0")).join(" · ")}　特码 {String(officialDraw.specialNumber).padStart(2,"0")}</p>}
-                      {purchase.settlement?.payoutStatus === "pending-prize-amount-rule" && <p className="wallet-official-result">中奖结果已由服务器核对；奖金金额规则及入账尚未启用，当前未派发奖金。</p>}
-                      {purchase.settlement?.payoutStatus === "credited-testnet-ledger" && <p className="wallet-official-result">测试网奖金已记入平台账本：{purchase.settlement.payoutAmountAtomic ?? "—"} 最小单位 {purchase.settlement.payoutCurrency ?? "tBNB"}。此记录不是链上转账或提现。</p>}
-                    </>;
-                  })()}
+                  <>
+                    <div className="wallet-purchase-top"><strong>投注紀錄 · {purchase.round ? "第 " + purchase.round + " 期" : "历史记录未绑定期数"}</strong><span>已驗證付款</span></div>
+                    <div className="wallet-purchase-selection">
+                      <p><b>平码</b> <span>{purchase.mainNumbers.map(n=><em key={n} className={purchase.settlement?.matchedMainNumbers.includes(n) ? "wallet-hit-number" : ""}>{String(n).padStart(2,"0")}</em>)}</span></p>
+                      <p><b>特码</b> <em className={purchase.settlement?.specialMatched ? "wallet-hit-number" : ""}>{String(purchase.specialNumber).padStart(2,"0")}</em></p>
+                    </div>
+                    <div className="wallet-draw-check">
+                      <span>服务器结算状态</span>
+                      <strong className={!purchase.settlement ? "is-pending" : purchase.settlement.prizeLevel === "NONE" ? "is-no-prize" : "is-prize"}>{!purchase.settlement ? "待服务器正式结算" : purchase.settlement.prizeLevel === "FIRST" ? "一等奖" : purchase.settlement.prizeLevel === "SECOND" ? "二等奖" : "未中奖"}</strong>
+                    </div>
+                    {purchase.settlement?.payoutStatus === "pending-prize-amount-rule" && <p className="wallet-official-result">服务器已完成中奖核对；奖金规则或入账尚未启用，当前未派发奖金。</p>}
+                    {purchase.settlement?.payoutStatus === "credited-testnet-ledger" && <p className="wallet-official-result">测试网奖金已记入平台账本：{purchase.settlement.payoutAmountAtomic ?? "—"} 最小单位 {purchase.settlement.payoutCurrency ?? "tBNB"}。此记录不是链上转账或提现。</p>}
+                  </>
                   <div className="wallet-purchase-identifiers">
                     <p><b>注單編號：</b><code>{purchase.ticketId}</code></p>
                     <p><b>鏈路哈希：</b><a href={`https://testnet.bscscan.com/tx/${purchase.payment.txHash}`} target="_blank" rel="noreferrer"><code>{purchase.payment.txHash}</code> ↗</a></p>
