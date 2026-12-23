@@ -9,6 +9,7 @@ import { PROJECT_ID, calculateCommitment, validateEncryptedManifest, verifyOwner
 import { handleAdminAuthRoute, authorizeAdminSession, recordAdminAudit } from "./admin-auth.mjs";
 import { paginateWalletTickets } from "./history-pagination.mjs";
 import { reconcileTicket } from "./settlement.mjs";
+import { createPostgresStore } from "./postgres-store.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const port = Number(process.env.PORT || 4000);
@@ -24,18 +25,29 @@ const WRITE_RATE_MAX = Math.max(3, Number(process.env.WRITE_RATE_MAX || 10));
 const publicKeyFile = process.env.OWNER_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.OWNER_PUBLIC_KEY_FILE) : "";
 const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE) : "";
 const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [], tickets: [], settlements: [] };
+const postgresStore = process.env.DATABASE_URL
+  ? await createPostgresStore({ legacyStatePath: dataFile, defaultState })
+  : null;
+if (process.env.PLANB_REQUIRE_POSTGRES === "true" && !postgresStore) {
+  throw new Error("PLANB_REQUIRE_POSTGRES=true but DATABASE_URL is not configured; refusing ephemeral storage");
+}
 let cryptoWorker;
 let cryptoWorkerStatus = "disabled";
 let drawSyncTimer;
 let mutationQueue = Promise.resolve();
 
 function withMutationLock(task) {
-  const result = mutationQueue.then(task, task);
+  const run = () => postgresStore ? postgresStore.withAdvisoryLock(task) : task();
+  const result = mutationQueue.then(run, run);
   mutationQueue = result.catch(() => {});
   return result;
 }
 
 async function load() {
+  if (postgresStore) {
+    const parsed = await postgresStore.loadState();
+    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [], tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [], settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [] };
+  }
   try {
     const parsed = JSON.parse(await readFile(dataFile, "utf8"));
     return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [], tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [], settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [] };
@@ -45,6 +57,10 @@ async function load() {
   }
 }
 async function save(state) {
+  if (postgresStore) {
+    await postgresStore.saveState(state);
+    return;
+  }
   await mkdir(dirname(dataFile), { recursive: true });
   const temp = dataFile + ".tmp-" + randomUUID();
   await writeFile(temp, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600, flag: "wx" });
@@ -97,6 +113,10 @@ function auditWrite(req, res, requestId) {
       remoteAddressHash
     };
     void (async () => {
+      if (postgresStore) {
+        await postgresStore.appendAudit(entry);
+        return;
+      }
       await mkdir(dirname(auditFile), { recursive: true, mode: 0o700 });
       await appendFile(auditFile, JSON.stringify(entry) + "\n", { encoding: "utf8", mode: 0o600 });
     })().catch((error) => console.error("PLAN B audit append failed:", error?.code || "unknown"));
@@ -210,7 +230,10 @@ async function readReleased(round) {
     await verifyReleasedRecord(released);
     return released;
   } catch (error) {
-    if (error?.code === "ENOENT") return null;
+    if (error?.code === "ENOENT") {
+      if (postgresStore) return await postgresStore.getReleaseRecord(normalizedRound, 1);
+      return null;
+    }
     throw error;
   }
 }
@@ -284,6 +307,7 @@ async function enqueueManifest(manifest) {
   const metadata = validateEncryptedManifest(manifest);
   const state = await load();
   if (state.draws.some((draw) => draw.round === metadata.round)) throw Object.assign(new Error("该期数已经存在"), { statusCode: 409 });
+  if (postgresStore) await postgresStore.saveQueuedManifest(metadata.round, manifest);
   await mkdir(queueDir, { recursive: true, mode: 0o700 });
   const target = join(queueDir, metadata.round + ".json");
   const temp = target + ".tmp-" + process.pid + "-" + Date.now();
@@ -592,8 +616,17 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(port, "0.0.0.0", () => {
+server.listen(port, "0.0.0.0", async () => {
   console.log(`PLAN B API listening on :${port}`);
+  if (postgresStore) {
+    try {
+      const restored = await postgresStore.restoreQueuedFiles(queueDir);
+      console.log("Restored " + restored + " queued draw manifest(s) from PostgreSQL.");
+    } catch (error) {
+      console.error("Unable to restore durable draw queue:", error?.message || "unknown");
+      cryptoWorkerStatus = "error";
+    }
+  }
   const syncReleasedDraws = () => withMutationLock(async () => {
     const state = await load();
     await syncCompletedDraws(state);
@@ -629,7 +662,10 @@ server.listen(port, "0.0.0.0", () => {
 function shutdown() {
   if (drawSyncTimer) clearInterval(drawSyncTimer);
   cryptoWorker?.kill("SIGTERM");
-  server.close(() => process.exit(0));
+  server.close(async () => {
+    await postgresStore?.close().catch(() => {});
+    process.exit(0);
+  });
   setTimeout(() => process.exit(1), 10000).unref();
 }
 process.on("SIGTERM", shutdown);
