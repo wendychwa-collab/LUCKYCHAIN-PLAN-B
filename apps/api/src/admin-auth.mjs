@@ -487,9 +487,30 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
         entity_type: entityType, entity_id: String(entityId),
         metadata: detail, source: eventSource
       };
-    }).filter(item => source === "all" || item.source === source)
+    });
+    // Include API write-request records as well as login/MFA/admin-domain events.
+    const apiAuditFile = resolve(process.env.AUDIT_LOG_FILE || "./data/audit.ndjson");
+    try {
+      const lines = (await readFile(apiAuditFile, "utf8")).split(/\\r?\\n/).filter(Boolean);
+      for (const line of lines) {
+        try {
+          const item = JSON.parse(line);
+          const pathName = String(item.path || "");
+          const eventSource = /\\/(auth|mfa|recovery)(\\/|$)/i.test(pathName) ? "security" : "admin";
+          normalized.push({
+            id: String(item.requestId || randomUUID()), created_at: item.timestamp,
+            actor_admin_id: null, actor_name: item.actor === "bearer-token" ? "API Token" : "Session / API",
+            event_type: "api." + String(item.method || "unknown").toLowerCase() + "." + String(item.status || "unknown"),
+            entity_type: "api_endpoint", entity_id: pathName,
+            metadata: { requestId: item.requestId, method: item.method, status: item.status },
+            source: eventSource
+          });
+        } catch {}
+      }
+    } catch (error) { if (error?.code !== "ENOENT") throw error; }
+    const filtered = normalized.filter(item => source === "all" || item.source === source)
       .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-    return response(res, send, 200, { events: normalized.slice(offset, offset + limit), total: normalized.length, limit, offset });
+    return response(res, send, 200, { events: filtered.slice(offset, offset + limit), total: filtered.length, limit, offset });
   }
 
   if (method === "GET" && path === "/api/v1/admin/manual-special-signer/access") {
