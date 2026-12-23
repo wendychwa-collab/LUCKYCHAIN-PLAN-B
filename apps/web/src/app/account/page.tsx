@@ -17,6 +17,14 @@ type Purchase = {
   status: string;
   round?: string;
   drawScheduledAt?: string;
+  settlement?: {
+    prizeLevel: "FIRST" | "SECOND" | "NONE";
+    matchedMainNumbers: number[];
+    specialMatched: boolean;
+    matchedMainCount: number;
+    payoutStatus: string;
+    settledAt: string;
+  } | null;
 };
 type DrawResult = {
   round: string;
@@ -159,10 +167,16 @@ export default function AccountPage() {
                 {summary.purchases.map(purchase => <article className="wallet-purchase-item" key={purchase.ticketId}>
                   {(() => {
                     const officialDraw = purchase.round ? drawResults.find(draw => draw.round === purchase.round && draw.status === "completed" && Array.isArray(draw.mainNumbers) && Number.isInteger(draw.specialNumber)) : undefined;
-                    const matchedMain = officialDraw ? purchase.mainNumbers.filter(number => officialDraw.mainNumbers!.includes(number)) : [];
-                    const specialMatched = Boolean(officialDraw && purchase.specialNumber === officialDraw.specialNumber);
-                    const prize = officialDraw && matchedMain.length === 6 ? "一等奖" : officialDraw && matchedMain.length === 5 && specialMatched ? "二等奖" : "未中奖";
-                    const checked = Boolean(officialDraw);
+                    const matchedMain = purchase.settlement?.matchedMainNumbers ??
+                      (officialDraw ? purchase.mainNumbers.filter(number => officialDraw.mainNumbers!.includes(number)) : []);
+                    const specialMatched = purchase.settlement?.specialMatched ??
+                      Boolean(officialDraw && purchase.specialNumber === officialDraw.specialNumber);
+                    const prize = purchase.settlement
+                      ? purchase.settlement.prizeLevel === "FIRST" ? "一等奖"
+                        : purchase.settlement.prizeLevel === "SECOND" ? "二等奖" : "未中奖"
+                      : officialDraw && matchedMain.length === 6 ? "一等奖"
+                        : officialDraw && matchedMain.length === 5 && specialMatched ? "二等奖" : "未中奖";
+                    const checked = Boolean(purchase.settlement || officialDraw);
                     return <>
                       <div className="wallet-purchase-top"><strong>投注紀錄 · {purchase.round ? "第 " + purchase.round + " 期" : "历史记录未绑定期数"}</strong><span>已驗證付款</span></div>
                       <div className="wallet-purchase-selection">
