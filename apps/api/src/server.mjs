@@ -725,7 +725,8 @@ const server = createServer(async (req, res) => {
       const selected = completedToday || nextScheduled || null;
       if (selected?.status === "completed") {
         const released = await readReleased(selected.round, selected.releaseVersion || 1);
-        return send(res, 200, released ? { ...selected, mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt } : null);
+        if (!released) throw new Error("Completed homepage draw is missing its immutable release record");
+        return send(res, 200, { ...selected, mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt });
       }
       return send(res, 200, selected);
     }
