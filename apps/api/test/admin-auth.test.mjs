@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHmac } from "node:crypto";
@@ -16,8 +16,8 @@ function decodeBase32(value) {
   }
   return Buffer.from(bytes);
 }
-function totp(secret) {
-  const step = Math.floor(Date.now() / 30_000);
+function totp(secret, offset = 0) {
+  const step = Math.floor(Date.now() / 30_000) + offset;
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(step));
   const digest = createHmac("sha1", decodeBase32(secret)).update(counter).digest();
@@ -42,13 +42,15 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
     username: process.env.PLANB_OWNER_USERNAME,
     password: process.env.PLANB_OWNER_INITIAL_PASSWORD,
     name: process.env.PLANB_OWNER_DISPLAY_NAME,
-    nodeEnv: process.env.NODE_ENV
+    nodeEnv: process.env.NODE_ENV,
+    encryptionKey: process.env.PLANB_ADMIN_ENCRYPTION_KEY
   };
   try {
     process.env.PLANB_ADMIN_AUTH_FILE = join(dir, "auth.json");
     process.env.PLANB_OWNER_USERNAME = "owner";
     process.env.PLANB_OWNER_INITIAL_PASSWORD = "Initial-Owner-Password-2026!";
     process.env.PLANB_OWNER_DISPLAY_NAME = "Test Owner";
+    process.env.PLANB_ADMIN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64url");
     process.env.NODE_ENV = "test";
     const { handleAdminAuthRoute } = await import("../src/admin-auth.mjs?test=" + Date.now());
 
@@ -87,23 +89,47 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
     await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ factorId, code }));
     assert.equal(res.status, 200);
     assert.equal(res.data.recoveryCodes.length, 10);
+    const storedAfterEnroll = await readFile(join(dir, "auth.json"), "utf8");
+    assert.equal(storedAfterEnroll.includes(res.data.secret || "THIS_IS_NOT_A_SECRET"), false);
+
+    req = makeRequest("/api/v1/admin/auth/login", "POST");
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ username: "owner", password: "New-Strong-Owner-Password-2026!" }));
+    assert.equal(res.status, 200);
+    assert.equal(res.data.mfaRequired, true);
+    const loginCookie = res.headers["Set-Cookie"].split(";")[0];
+    req = makeRequest("/api/v1/admin/auth/mfa/verify", "POST", {}, loginCookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ factorId, code: totp(res.data?.secret || "", 1) }));
+    // The login challenge verifies against the enrolled secret without reissuing recovery codes.
+    assert.equal(res.status, 404);
+    req = makeRequest("/api/v1/admin/auth/mfa/enroll", "POST", {}, cookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ label: "Test phone" }));
+    const loginCode = totp(res.data.secret, 1);
+    req = makeRequest("/api/v1/admin/auth/mfa/verify", "POST", {}, loginCookie);
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ factorId, code: loginCode }));
+    assert.equal(res.status, 200);
+    assert.equal(res.data.recoveryCodes, undefined);
+    const authenticatedCookie = loginCookie;
 
     req = makeRequest("/api/v1/admin/overview");
-    req.headers.cookie = cookie;
+    req.headers.cookie = authenticatedCookie;
     res = makeResponse();
     await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({}));
     assert.equal(res.status, 200);
     assert.equal(res.data.metrics.activeAdmins, 1);
 
     req = makeRequest("/api/v1/admin/users");
-    req.headers.cookie = cookie;
+    req.headers.cookie = authenticatedCookie;
     res = makeResponse();
     await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({}));
     assert.equal(res.status, 200);
     assert.equal(res.data.administrators.length, 1);
     assert.deepEqual(res.data.administrators[0].roles, ["owner", "system_admin"]);
 
-    req = makeRequest("/api/v1/admin/users", "POST", {}, cookie);
+    req = makeRequest("/api/v1/admin/users", "POST", {}, authenticatedCookie);
     res = makeResponse();
     await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ username: "editor01", displayName: "Test Editor", roles: ["clue_editor"] }));
     assert.equal(res.status, 201);
@@ -120,7 +146,8 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
       PLANB_OWNER_USERNAME: old.username,
       PLANB_OWNER_INITIAL_PASSWORD: old.password,
       PLANB_OWNER_DISPLAY_NAME: old.name,
-      NODE_ENV: old.nodeEnv
+      NODE_ENV: old.nodeEnv,
+      PLANB_ADMIN_ENCRYPTION_KEY: old.encryptionKey
     })) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
