@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", { skip: process.env.RUN_SOFTHSM_INTEGRATION !== "1" }, async () => {
+test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", { skip: process.env.RUN_SOFTHSM_INTEGRATION !== "1" || !process.env.PLANB_TEST_DATABASE_URL }, async () => {
   const apiDir = fileURLToPath(new URL("..", import.meta.url));
   const repoRoot = resolve(apiDir, "../..");
   const workerDir = join(repoRoot, "apps/crypto-worker");
@@ -22,7 +22,11 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
   const adminAuthFile = join(root, "admin-auth.json");
   const viewWallet = "0x0000000000000000000000000000000000000001";
   const ownerSessionToken = "synthetic-owner-view-session-token";
-  const ownerId = "00000000-0000-4000-8000-000000000099";
+  const ownerId = randomUUID();
+  const databaseUrl = process.env.PLANB_TEST_DATABASE_URL;
+  const schemaName = "planb_draw_views_" + randomUUID().replaceAll("-", "");
+  let rootPool;
+  let scopedDatabaseUrl;
   const port = 43200 + (process.pid % 1000);
   const base = `http://127.0.0.1:${port}`;
   let api;
@@ -44,7 +48,10 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     QUEUE_DIR: queueDir,
     RELEASED_DIR: releasedDir,
     PLANB_ADMIN_TOKEN: "planb-test-owner-token-0123456789-abcd",
-    PLANB_ADMIN_AUTH_FILE: adminAuthFile
+    PLANB_PG_SSL: "disable",
+    PLANB_REQUIRE_POSTGRES: "true",
+    PLANB_ADMIN_AUTH_STORE: "postgres",
+    PLANB_ADMIN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64url")
   };
 
   const run = (command, args, options = {}) => {
@@ -54,6 +61,45 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
   };
 
   try {
+    const { Pool } = await import("pg");
+    rootPool = new Pool({ connectionString: databaseUrl, ssl: false, max: 2 });
+    await rootPool.query('CREATE SCHEMA "' + schemaName + '"');
+    const scopedUrl = new URL(databaseUrl);
+    scopedUrl.searchParams.set("options", "-c search_path=" + schemaName + ",public");
+    scopedDatabaseUrl = scopedUrl.toString();
+
+    const initialState = {
+      settings: { brandName: "PLAN B QA", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" },
+      draws: [], payments: [], tickets: [], settlements: []
+    };
+    await writeFile(dataFile, JSON.stringify(initialState), { mode: 0o600 });
+    const initialStore = await createPostgresStore({
+      databaseUrl: scopedDatabaseUrl, legacyStatePath: dataFile,
+      defaultState: initialState
+    });
+    await initialStore.close();
+
+    const ticketCreatedAt = new Date().toISOString();
+    const ownerAuthState = {
+      admins: [{
+        id: ownerId, username: "synthetic-owner-view", display_name: "Synthetic QA Owner",
+        password_hash: "scrypt$synthetic-not-a-login-credential", active: true,
+        must_change_password: false, roles: ["owner", "system_admin"], created_at: ticketCreatedAt
+      }],
+      sessions: [{
+        id: randomUUID(), adminId: ownerId,
+        tokenHash: createHash("sha256").update(ownerSessionToken).digest("hex"),
+        createdAt: Date.now(), expiresAt: Date.now() + 60 * 60 * 1000, mfaVerifiedAt: Date.now()
+      }],
+      factors: [], recoveryCodes: [], audit: [], ownerAdminId: ownerId,
+      prizePool: { mode: "manual", walletAddress: "", snapshots: [] }
+    };
+    await writeFile(adminAuthFile, JSON.stringify(ownerAuthState), { mode: 0o600 });
+    const adminStore = createAdminAuthPostgresStore({ databaseUrl: scopedDatabaseUrl });
+    const importedOwner = await adminStore.importLegacyJson(adminAuthFile);
+    assert.equal(importedOwner.imported, true);
+    await adminStore.close();
+
     run("bash", ["scripts/provision-softhsm.sh"]);
     run(process.execPath, ["scripts/generate-test-owner.mjs", keysDir]);
     const drawPath = join(root, "draw.json");
@@ -117,14 +163,18 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
       cwd: apiDir,
       env: {
         ...env,
+        DATABASE_URL: scopedDatabaseUrl,
         PORT: String(port),
         PLANB_DATA_FILE: dataFile,
+        PLANB_ADMIN_AUTH_STORE: "postgres",
+        PLANB_REQUIRE_POSTGRES: "true",
+        PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 15000),
         OWNER_PUBLIC_KEY_FILE: join(keysDir, "test-owner-public.asc"),
         OWNER_PUBLIC_KEY_FINGERPRINT: fingerprint,
         DRAW_ENCRYPTION_PUBLIC_KEY_FILE: join(keysDir, "draw-encryption-public.pem"),
         START_CRYPTO_WORKER: "true",
         NODE_OPTIONS: "--import=" + testClockPath,
-        PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 3500)
+        PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 15000)
       },
       stdio: ["ignore", "pipe", "pipe"]
     });
@@ -154,6 +204,34 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
       body: JSON.stringify({ manifest })
     });
     assert.equal(submit.status, 201, "API rejected signed manifest: " + await submit.text() + ". Diagnostics: " + apiOutput);
+
+    // Insert a synthetic paid ticket after the scheduled round exists in
+    // PostgreSQL, so its round foreign key and later reconciliation are real.
+    const appStore = await createPostgresStore({
+      databaseUrl: scopedDatabaseUrl,
+      defaultState: {
+        settings: { brandName: "PLAN B QA", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" },
+        draws: [], payments: [], tickets: [], settlements: []
+      }
+    });
+    try {
+      await appStore.withAdvisoryLock(async () => {
+        const state = await appStore.loadState();
+        state.tickets.push({
+          ticketId: "SYNTH-VIEW-ACCEPTANCE-001", round: "20261229",
+          mainNumbers: [3, 8, 16, 22, 31, 45], specialNumber: 19,
+          payment: {
+            wallet: viewWallet, txHash: "0xsynthetic-view-acceptance",
+            amountWei: "1000000000000000", currency: "tBNB", chainId: 97,
+            verifiedAt: new Date().toISOString()
+          },
+          oddsSnapshot: { firstPrizeMultiplier: "10", secondPrizeMultiplier: "5" },
+          rulesVersion: "planb-draw-rules-v1", createdAt: new Date().toISOString(),
+          status: "testnet-paid"
+        });
+        await appStore.saveState(state);
+      });
+    } finally { await appStore.close(); }
 
     let completed = null;
     for (let i = 0; i < 100; i++) {
@@ -210,16 +288,25 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     releasedRecord.scheduledAt = new Date(Date.now() + 60_000).toISOString();
     await writeFile(releasedPath, JSON.stringify(releasedRecord, null, 2));
     const tamperedRead = await fetch(base + "/api/draws");
-    assert.equal(tamperedRead.status, 500, "API must reject release metadata that differs from the signed manifest");
+    assert.equal(tamperedRead.status, 200, "PostgreSQL mode must read the immutable database release record, not a mutable local file");
+    const tamperedDraw = (await tamperedRead.json()).find(item => item.round === "20261229");
+    assert.deepEqual(tamperedDraw.mainNumbers, [3, 8, 16, 22, 31, 45]);
 
     releasedRecord.scheduledAt = originalScheduledAt;
     await writeFile(releasedPath, JSON.stringify(releasedRecord, null, 2));
     await rm(releasedPath, { force: true });
     const missingRead = await fetch(base + "/api/draws");
-    assert.equal(missingRead.status, 500, "API must not report a completed draw when its verified release file is missing");
+    assert.equal(missingRead.status, 200, "PostgreSQL immutable release record must survive local release-file loss");
+    const durableDraw = (await missingRead.json()).find(item => item.round === "20261229");
+    assert.equal(durableDraw.releaseVersion, 1);
+    assert.deepEqual(durableDraw.mainNumbers, [3, 8, 16, 22, 31, 45]);
   } finally {
     api?.kill("SIGTERM");
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
+    if (rootPool) {
+      await rootPool.query('DROP SCHEMA IF EXISTS "' + schemaName + '" CASCADE').catch(() => {});
+      await rootPool.end().catch(() => {});
+    }
     await rm(root, { recursive: true, force: true });
   }
 });
