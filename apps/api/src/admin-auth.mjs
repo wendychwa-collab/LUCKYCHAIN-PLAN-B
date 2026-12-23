@@ -210,6 +210,26 @@ function factorList(state, adminId) {
 function ownerOnly(admin) { return admin.roles.includes("owner") && admin.id; }
 function freshMfa(session) { return Boolean(session?.mfaVerifiedAt && Date.now() - session.mfaVerifiedAt <= MFA_FRESH_MS); }
 
+export async function authorizeAdminSession(req, { owner = false, requireFreshMfa = true } = {}) {
+  const state = await loadState();
+  const found = findSession(state, req);
+  if (!found) return { ok: false, status: 401, message: "請先完成管理員登入及 MFA 驗證。" };
+  if (owner && !ownerOnly(found.admin)) return { ok: false, status: 403, message: "此操作僅限唯一 Owner。" };
+  if (requireFreshMfa && !freshMfa(found.session)) return { ok: false, status: 403, message: "請重新完成 MFA 驗證後再操作。" };
+  return { ok: true, admin: { id: found.admin.id, username: found.admin.username }, sessionId: found.session.id };
+}
+
+export async function recordAdminAudit(req, action, detail = {}) {
+  return locked(async () => {
+    const state = await loadState();
+    const found = findSession(state, req);
+    if (!found) return false;
+    audit(state, found.admin, action, detail);
+    await saveState(state);
+    return true;
+  });
+}
+
 export async function handleAdminAuthRoute(req, res, url, send, body) {
   const path = url.pathname;
   const method = req.method || "GET";
@@ -442,6 +462,34 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
       await saveState(state);
       response(res, send, 200, { message: "恢復碼驗證成功。" }); return true;
     });
+  }
+
+  if (method === "GET" && path === "/api/v1/admin/audit/events") {
+    const state = await loadState();
+    const found = findSession(state, req);
+    if (!found) { message(res, send, 401, "請先完成管理員登入及 MFA 驗證。"); return true; }
+    if (!ownerOnly(found.admin) && !found.admin.roles.includes("security_auditor")) {
+      message(res, send, 403, "此帳號沒有操作與安全紀錄查閱權限。"); return true;
+    }
+    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
+    const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+    const source = ["all", "admin", "security"].includes(url.searchParams.get("source")) ? url.searchParams.get("source") : "all";
+    const securityPattern = /^(login|logout|password|mfa|session|owner|auth|recovery|security)\./i;
+    const normalized = state.audit.map(item => {
+      const eventType = String(item.action || "unknown");
+      const eventSource = securityPattern.test(eventType) ? "security" : "admin";
+      const detail = item.detail && typeof item.detail === "object" ? item.detail : {};
+      const entityId = detail.targetAdminId || detail.adminId || detail.round || detail.requestId || "";
+      const entityType = detail.targetAdminId || detail.adminId ? "admin" : detail.round ? "draw" : detail.requestId ? "api_request" : "system";
+      return {
+        id: item.id, created_at: item.at, actor_admin_id: item.actorId || null,
+        actor_name: item.actor || "system", event_type: eventType,
+        entity_type: entityType, entity_id: String(entityId),
+        metadata: detail, source: eventSource
+      };
+    }).filter(item => source === "all" || item.source === source)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return response(res, send, 200, { events: normalized.slice(offset, offset + limit), total: normalized.length, limit, offset });
   }
 
   if (method === "GET" && path === "/api/v1/admin/manual-special-signer/access") {
