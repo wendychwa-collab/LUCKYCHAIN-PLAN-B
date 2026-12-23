@@ -1238,3 +1238,48 @@
 @keyframes lcGrandBeamTwo{from{clip-path:polygon(82% 0,100% 0,56% 51%,56.5% 52%)}to{clip-path:polygon(78% 0,100% 0,46% 60%,46.5% 60.5%)}}
 @keyframes lcGrandBeamThree{from{clip-path:polygon(0 24%,20% 24%,55% 60%,54.5% 60.5%)}to{clip-path:polygon(0 18%,24% 18%,46% 51%,45.5% 51.5%)}}
 @keyframes lcGrandBeamFour{from{clip-path:polygon(80% 24%,100% 24%,45% 60%,45.5% 60.5%)}to{clip-path:polygon(76% 18%,100% 18%,54% 51%,54.5% 51.5%)}}
+
+
+/* PLAN B spotlight correction: four narrow-top, wide-bottom beams all originate overhead. */
+.lc-five-element-stage .lc-spotlight-beams{
+  inset:0!important;
+  overflow:hidden!important;
+  pointer-events:none!important;
+}
+.lc-five-element-stage .lc-spotlight-beams .beam{
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  top:0!important;
+  left:0!important;
+  transform:none!important;
+  transform-origin:50% 0!important;
+  background:linear-gradient(180deg,rgba(255,255,248,.96) 0%,rgba(255,239,195,.76) 30%,color-mix(in srgb,var(--hero-element-color),transparent 18%) 76%,rgba(255,255,255,.88) 100%)!important;
+  filter:blur(1.2px)!important;
+  mix-blend-mode:screen!important;
+  opacity:.82;
+  animation:none!important;
+}
+.lc-five-element-stage .lc-spotlight-beams .beam-one{clip-path:polygon(15% 0,19% 0,57% 56%,43% 56%)!important}
+.lc-five-element-stage .lc-spotlight-beams .beam-two{clip-path:polygon(37% 0,41% 0,57% 56%,43% 56%)!important}
+.lc-five-element-stage .lc-spotlight-beams .beam-three{clip-path:polygon(59% 0,63% 0,57% 56%,43% 56%)!important}
+.lc-five-element-stage .lc-spotlight-beams .beam-four{clip-path:polygon(81% 0,85% 0,57% 56%,43% 56%)!important}
+.lc-five-element-stage .lc-plan-spotlight.is-searching .lc-spotlight-beams .beam{
+  opacity:.94;
+  animation:lcOverheadBeamPulse .34s ease-in-out infinite alternate!important;
+}
+.lc-five-element-stage .lc-plan-spotlight.is-locked .lc-spotlight-beams .beam{
+  opacity:1!important;
+  animation:none!important;
+  filter:blur(.7px) brightness(1.12)!important;
+}
+@keyframes lcOverheadBeamPulse{
+  from{filter:blur(1.8px) brightness(.82)}
+  to{filter:blur(.7px) brightness(1.42)}
+}
+/* Keep the reveal frame clean: no captions or status copy below the orb. */
+.lc-five-element-stage .lc-plan-kicker,
+.lc-five-element-stage .lc-spotlight-caption,
+.lc-five-element-stage .lc-spotlight-subcaption,
+.lc-five-element-stage .lc-special-countdown,
+.lc-five-element-stage .lc-hero-element-tag{display:none!important}
