@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
@@ -18,6 +19,10 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
   const queueDir = join(root, "queue");
   const releasedDir = join(root, "released");
   const dataFile = join(root, "plan-b.json");
+  const adminAuthFile = join(root, "admin-auth.json");
+  const viewWallet = "0x0000000000000000000000000000000000000001";
+  const ownerSessionToken = "synthetic-owner-view-session-token";
+  const ownerId = "00000000-0000-4000-8000-000000000099";
   const port = 43200 + (process.pid % 1000);
   const base = `http://127.0.0.1:${port}`;
   let api;
@@ -38,7 +43,8 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     PKCS11_KEY_ID: "01",
     QUEUE_DIR: queueDir,
     RELEASED_DIR: releasedDir,
-    PLANB_ADMIN_TOKEN: "planb-test-owner-token-0123456789-abcd"
+    PLANB_ADMIN_TOKEN: "planb-test-owner-token-0123456789-abcd",
+    PLANB_ADMIN_AUTH_FILE: adminAuthFile
   };
 
   const run = (command, args, options = {}) => {
@@ -74,6 +80,39 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     await rm(manifestPath);
 
     const fingerprint = (await readFile(join(keysDir, "test-owner-public-fingerprint.txt"), "utf8")).trim();
+    const ticketCreatedAt = new Date().toISOString();
+    await writeFile(dataFile, JSON.stringify({
+      settings: { brandName: "PLAN B QA", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" },
+      draws: [], payments: [],
+      tickets: [{
+        ticketId: "SYNTH-VIEW-ACCEPTANCE-001", round: "20261229",
+        mainNumbers: [3, 8, 16, 22, 31, 45], specialNumber: 19,
+        payment: {
+          wallet: viewWallet, txHash: "0xsynthetic-view-acceptance",
+          amountWei: "1000000000000000", currency: "tBNB", chainId: 97,
+          verifiedAt: ticketCreatedAt
+        },
+        oddsSnapshot: { first: "10", second: "5" },
+        prizeRuleVersion: 1, rulesVersion: "planb-draw-rules-v1",
+        createdAt: ticketCreatedAt, status: "testnet-paid"
+      }],
+      settlements: []
+    }), { mode: 0o600 });
+    const ownerAuthState = {
+      admins: [{
+        id: ownerId, username: "synthetic-owner-view", display_name: "Synthetic QA Owner",
+        password_hash: "scrypt$synthetic-not-a-login-credential", active: true,
+        must_change_password: false, roles: ["owner", "system_admin"], created_at: ticketCreatedAt
+      }],
+      sessions: [{
+        id: "00000000-0000-4000-8000-000000000098", adminId: ownerId,
+        tokenHash: createHash("sha256").update(ownerSessionToken).digest("hex"),
+        createdAt: Date.now(), expiresAt: Date.now() + 60 * 60 * 1000, mfaVerifiedAt: Date.now()
+      }],
+      factors: [], recoveryCodes: [], audit: [], ownerAdminId: ownerId,
+      prizePool: { mode: "manual", walletAddress: "", snapshots: [] }
+    };
+    await writeFile(adminAuthFile, JSON.stringify(ownerAuthState), { mode: 0o600 });
     api = spawn(process.execPath, ["src/server.mjs"], {
       cwd: apiDir,
       env: {
@@ -130,6 +169,40 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     const confirm = await fetch(base + "/api/draws/20261229/complete", { method: "POST", headers: { authorization: "Bearer planb-test-owner-token-0123456789-abcd" } });
     assert.equal(confirm.status, 200);
     assert.equal((await confirm.json()).status, "completed");
+
+    // Acceptance gate: homepage, public archive, customer history and OWNER
+    // must all resolve the same immutable release version and number set.
+    const homepageResponse = await fetch(base + "/api/draws/next");
+    assert.equal(homepageResponse.status, 200);
+    const homepageDraw = await homepageResponse.json();
+    assert.equal(homepageDraw.round, "20261229");
+    assert.equal(homepageDraw.releaseVersion, 1);
+    assert.deepEqual(homepageDraw.mainNumbers, [3, 8, 16, 22, 31, 45]);
+    assert.equal(homepageDraw.specialNumber, 19);
+
+    const archiveResponse = await fetch(base + "/api/draws");
+    assert.equal(archiveResponse.status, 200);
+    const archiveDraw = (await archiveResponse.json()).find(item => item.round === "20261229");
+    assert.equal(archiveDraw.releaseVersion, homepageDraw.releaseVersion);
+    assert.deepEqual(archiveDraw.mainNumbers, homepageDraw.mainNumbers);
+    assert.equal(archiveDraw.specialNumber, homepageDraw.specialNumber);
+
+    const customerResponse = await fetch(base + "/api/v1/testnet/wallet/summary?wallet=" + viewWallet);
+    assert.equal(customerResponse.status, 200);
+    const customerSummary = await customerResponse.json();
+    const customerPurchase = customerSummary.purchases.find(item => item.ticketId === "SYNTH-VIEW-ACCEPTANCE-001");
+    assert.ok(customerPurchase?.settlement, "customer ticket must be reconciled against the official draw");
+    assert.equal(customerPurchase.settlement.drawVersion, homepageDraw.releaseVersion);
+    assert.equal(customerPurchase.settlement.prizeLevel, "FIRST");
+
+    const ownerResponse = await fetch(base + "/api/v1/admin/draws", {
+      headers: { cookie: "__Host-planb_admin_session=" + encodeURIComponent(ownerSessionToken) }
+    });
+    assert.equal(ownerResponse.status, 200, "OWNER view must accept the synthetic QA Owner session");
+    const ownerDraw = (await ownerResponse.json()).draws.find(item => item.round === "20261229");
+    assert.equal(ownerDraw.releaseVersion, homepageDraw.releaseVersion);
+    assert.deepEqual(ownerDraw.mainNumbers, homepageDraw.mainNumbers);
+    assert.equal(ownerDraw.specialNumber, homepageDraw.specialNumber);
 
     const releasedPath = join(releasedDir, "20261229.json");
     const releasedRecord = JSON.parse(await readFile(releasedPath, "utf8"));
