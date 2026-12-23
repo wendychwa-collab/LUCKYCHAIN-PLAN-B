@@ -80,3 +80,13 @@ CREATE TABLE IF NOT EXISTS softhsm_backup (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+
+DROP TRIGGER IF EXISTS planb_audit_log_immutable ON planb_audit_log;
+CREATE TRIGGER planb_audit_log_immutable
+BEFORE UPDATE OR DELETE ON planb_audit_log
+FOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();
+
+DROP TRIGGER IF EXISTS planb_legacy_state_imports_immutable ON planb_legacy_state_imports;
+CREATE TRIGGER planb_legacy_state_imports_immutable
+BEFORE UPDATE OR DELETE ON planb_legacy_state_imports
+FOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();
