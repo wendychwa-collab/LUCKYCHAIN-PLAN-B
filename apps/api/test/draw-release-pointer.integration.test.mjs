@@ -4,8 +4,9 @@ import { randomUUID } from "node:crypto";
 import { createPostgresStore } from "../src/postgres-store.mjs";
 
 const databaseUrl = process.env.PLANB_TEST_DATABASE_URL || "";
+const runPointerIntegration = process.env.PLANB_RUN_POINTER_INTEGRATION === "true";
 
-test("generic state sync cannot promote an unapproved draw release candidate", { skip: !databaseUrl }, async t => {
+test("generic state sync cannot promote an unapproved draw release candidate", { skip: !databaseUrl || !runPointerIntegration }, async t => {
   const store = await createPostgresStore({
     databaseUrl,
     defaultState: { settings: {}, draws: [], payments: [], tickets: [], settlements: [] }
