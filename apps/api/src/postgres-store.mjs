@@ -112,7 +112,7 @@ export async function createPostgresStore({
         if (!draw.round || !Number.isFinite(Date.parse(draw.scheduledAt || ""))) continue;
         await client.query(
           `INSERT INTO draw_rounds(round_id,scheduled_at,state,current_release_version)
-           VALUES ($1,$2,$3,1)
+           VALUES ($1,$2,$3,NULL)
            ON CONFLICT (round_id) DO UPDATE SET
              scheduled_at = EXCLUDED.scheduled_at,
              state = CASE WHEN draw_rounds.state = 'correction_pending' THEN draw_rounds.state ELSE EXCLUDED.state END,
@@ -264,7 +264,7 @@ export async function createPostgresStore({
     const version = Number(manifest.releaseVersion || 1);
     await pool.query(
       `INSERT INTO draw_rounds(round_id,scheduled_at,state,current_release_version)
-       VALUES ($1,$2,'scheduled',1)
+       VALUES ($1,$2,'scheduled',NULL)
        ON CONFLICT (round_id) DO NOTHING`,
       [String(round), manifest.releaseAt]
     );
