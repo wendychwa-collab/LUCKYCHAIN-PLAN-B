@@ -4,6 +4,9 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { createAdminAuthPostgresStore } from "../src/admin-auth-postgres-store.mjs";
 
 const databaseUrl = process.env.PLANB_TEST_DATABASE_URL || "";
 const migrationPath = resolve(dirname(fileURLToPath(import.meta.url)), "../migrations/004_admin_auth_persistence.sql");
@@ -76,4 +79,84 @@ test("admin auth schema persists account, role, MFA, session and audit without o
   } finally {
     client.release();
   }
+});
+
+test("real admin JSON import, normalized persistence, save and reconnect preserve Owner security state", { skip: !databaseUrl }, async t => {
+  const { Pool } = await import("pg");
+  const pool = new Pool({ connectionString: databaseUrl, max: 2 });
+  const migration = await readFile(migrationPath, "utf8");
+  await pool.query(migration);
+  const adminId = randomUUID();
+  const factorId = randomUUID();
+  const recoveryId = randomUUID();
+  const sessionId = randomUUID();
+  const auditId = randomUUID();
+  const fixture = {
+    admins: [{
+      id: adminId, username: "synthetic-owner-" + adminId.slice(0, 8),
+      display_name: "Synthetic Owner", password_hash: "scrypt$32768$8$1$synthetic-salt$synthetic-hash",
+      active: true, must_change_password: false, roles: ["owner", "system_admin"],
+      created_at: "2026-01-02T03:04:05.000Z"
+    }],
+    sessions: [{ id: sessionId, adminId, tokenHash: "synthetic-session-token-hash",
+      createdAt: 1760000000000, expiresAt: 1760028800000, mfaVerifiedAt: 1760000000000 }],
+    factors: [{ id: factorId, adminId, kind: "totp", label: "Synthetic MFA",
+      secretCiphertext: "iv.tag.ciphertext", createdAt: 1760000000000,
+      verifiedAt: 1760000000000, lastUsedStep: 12345 }],
+    recoveryCodes: [{ id: recoveryId, adminId, codeHash: "synthetic-recovery-hash",
+      createdAt: 1760000000000, usedAt: null }],
+    audit: [{ id: auditId, at: "2026-01-02T03:05:06.000Z", actorId: adminId,
+      actor: "synthetic-owner", action: "owner.synthetic.import", detail: { fixture: true } }],
+    ownerAdminId: adminId,
+    prizePool: { mode: "manual", walletAddress: "", snapshots: [] }
+  };
+  const dir = await mkdtemp(join(tmpdir(), "planb-admin-json-import-"));
+  const file = join(dir, "admin-auth.json");
+  await writeFile(file, JSON.stringify(fixture), { mode: 0o600 });
+  const store = createAdminAuthPostgresStore({ databaseUrl });
+  t.after(async () => {
+    await store.close().catch(() => {});
+    const cleanup = await pool.connect();
+    try {
+      await cleanup.query("BEGIN");
+      await cleanup.query("UPDATE planb_admin_auth_meta SET owner_admin_id=NULL WHERE singleton=TRUE");
+      for (const table of ["planb_admin_audit_events","planb_admin_sessions","planb_admin_recovery_codes",
+        "planb_admin_mfa_factors","planb_admin_roles","planb_admin_accounts"]) {
+        await cleanup.query("DELETE FROM " + table);
+      }
+      await cleanup.query("DELETE FROM planb_admin_auth_meta WHERE singleton=TRUE");
+      await cleanup.query("DELETE FROM planb_admin_auth_state WHERE singleton=TRUE");
+      await cleanup.query("COMMIT");
+    } catch (error) { await cleanup.query("ROLLBACK").catch(() => {}); throw error; }
+    finally { cleanup.release(); await pool.end(); await rm(dir,{recursive:true,force:true}); }
+  });
+
+  const imported = await store.importLegacyJson(file);
+  assert.equal(imported.imported, true);
+  assert.equal(imported.admins, 1);
+  assert.equal(imported.sessions, 1);
+  assert.equal(imported.factors, 1);
+  assert.equal(imported.recoveryCodes, 1);
+  assert.equal(imported.auditEvents, 1);
+
+  const loaded = await store.loadState();
+  assert.equal(loaded.ownerAdminId, adminId);
+  assert.equal(loaded.admins[0].password_hash, fixture.admins[0].password_hash);
+  assert.equal(loaded.factors[0].secretCiphertext, fixture.factors[0].secretCiphertext);
+  assert.equal(loaded.recoveryCodes[0].codeHash, fixture.recoveryCodes[0].codeHash);
+  assert.equal(loaded.sessions[0].tokenHash, fixture.sessions[0].tokenHash);
+  assert.equal(loaded.audit[0].action, fixture.audit[0].action);
+
+  loaded.audit.unshift({ id: randomUUID(), at: new Date().toISOString(), actorId: adminId,
+    actor: "synthetic-owner", action: "owner.synthetic.after-save", detail: { persisted: true } });
+  await store.saveState(loaded);
+  await store.close();
+
+  const reopened = createAdminAuthPostgresStore({ databaseUrl });
+  const afterRestart = await reopened.loadState();
+  assert.equal(afterRestart.ownerAdminId, adminId);
+  assert.equal(afterRestart.sessions[0].tokenHash, fixture.sessions[0].tokenHash);
+  assert.equal(afterRestart.audit[0].action, "owner.synthetic.after-save");
+  await assert.rejects(() => reopened.importLegacyJson(file), /already exists|overwrite/i);
+  await reopened.close();
 });
