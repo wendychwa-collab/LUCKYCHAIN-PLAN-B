@@ -14,6 +14,15 @@ type Purchase = {
   payment: { txHash: string; amountWei: string; chainId: number; wallet: string };
   createdAt: string;
   status: string;
+  round?: string;
+  drawScheduledAt?: string;
+};
+type DrawResult = {
+  round: string;
+  status: string;
+  mainNumbers?: number[];
+  specialNumber?: number;
+  releasedAt?: string;
 };
 type WalletSummary = {
   wallet: string;
@@ -34,6 +43,7 @@ export default function AccountPage() {
   const chainId = useChainId();
   const { switchChainAsync, isPending: isSwitching } = useSwitchChain();
   const [summary, setSummary] = useState<WalletSummary | null>(null);
+  const [drawResults, setDrawResults] = useState<DrawResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [disconnecting, setDisconnecting] = useState(false);
@@ -44,14 +54,25 @@ export default function AccountPage() {
     let active = true;
     setLoading(true);
     setError("");
-    fetch("/api/v1/testnet/wallet/summary?wallet=" + encodeURIComponent(address), { cache: "no-store" })
-      .then(async response => {
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || "暫時無法讀取錢包餘額與交易紀錄");
-        return data as WalletSummary;
+    Promise.all([
+      fetch("/api/v1/testnet/wallet/summary?wallet=" + encodeURIComponent(address), { cache: "no-store" })
+        .then(async response => {
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error || "暫時無法讀取錢包餘額與交易紀錄");
+          return data as WalletSummary;
+        }),
+      fetch("/api/draws", { cache: "no-store" })
+        .then(async response => {
+          if (!response.ok) throw new Error("目前無法讀取官方開獎紀錄");
+          return response.json() as Promise<DrawResult[]>;
+        })
+    ])
+      .then(([walletData, results]) => {
+        if (!active) return;
+        setSummary(walletData);
+        setDrawResults(Array.isArray(results) ? results : []);
       })
-      .then(data => { if (active) setSummary(data); })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "讀取錢包資料失敗"); })
+      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "讀取錢包或官方開獎資料失敗"); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [address, isConnected]);
@@ -112,11 +133,25 @@ export default function AccountPage() {
             {loading ? <p className="wallet-intro">正在讀取交易紀錄…</p> : !summary?.purchases?.length ? <p className="wallet-intro">目前沒有已驗證的投注付款紀錄。完成測試網付款後，完整注單編號、鏈路哈希及付款時間會顯示在這裡。</p> : (
               <div className="wallet-purchase-list">
                 {summary.purchases.map(purchase => <article className="wallet-purchase-item" key={purchase.ticketId}>
-                  <div className="wallet-purchase-top"><strong>投注紀錄</strong><span>已驗證付款</span></div>
-                  <div className="wallet-purchase-selection">
-                    <p><b>平码</b> <span>{purchase.mainNumbers.map(n=>String(n).padStart(2,"0")).join(" · ")}</span></p>
-                    <p><b>特码</b> <em>{String(purchase.specialNumber).padStart(2,"0")}</em></p>
-                  </div>
+                  {(() => {
+                    const officialDraw = purchase.round ? drawResults.find(draw => draw.round === purchase.round && draw.status === "completed" && Array.isArray(draw.mainNumbers) && Number.isInteger(draw.specialNumber)) : undefined;
+                    const matchedMain = officialDraw ? purchase.mainNumbers.filter(number => officialDraw.mainNumbers!.includes(number)) : [];
+                    const specialMatched = Boolean(officialDraw && purchase.specialNumber === officialDraw.specialNumber);
+                    const prize = officialDraw && matchedMain.length === 6 ? "一等奖" : officialDraw && matchedMain.length === 5 && specialMatched ? "二等奖" : "未中奖";
+                    const checked = Boolean(officialDraw);
+                    return <>
+                      <div className="wallet-purchase-top"><strong>投注紀錄 · {purchase.round ? "第 " + purchase.round + " 期" : "历史记录未绑定期数"}</strong><span>已驗證付款</span></div>
+                      <div className="wallet-purchase-selection">
+                        <p><b>平码</b> <span>{purchase.mainNumbers.map(n=><em key={n} className={checked && matchedMain.includes(n) ? "wallet-hit-number" : ""}>{String(n).padStart(2,"0")}</em>)}</span></p>
+                        <p><b>特码</b> <em className={checked && specialMatched ? "wallet-hit-number" : ""}>{String(purchase.specialNumber).padStart(2,"0")}</em></p>
+                      </div>
+                      <div className="wallet-draw-check">
+                        <span>官方开奖核对</span>
+                        <strong className={!checked ? "is-pending" : prize === "未中奖" ? "is-no-prize" : "is-prize"}>{!checked ? "等待开奖 / 暂无法核对" : prize}</strong>
+                      </div>
+                      {officialDraw && <p className="wallet-official-result">官方第 {officialDraw.round} 期：{officialDraw.mainNumbers!.map(n=>String(n).padStart(2,"0")).join(" · ")}　特码 {String(officialDraw.specialNumber).padStart(2,"0")}</p>}
+                    </>;
+                  })()}
                   <div className="wallet-purchase-identifiers">
                     <p><b>注單編號：</b><code>{purchase.ticketId}</code></p>
                     <p><b>鏈路哈希：</b><a href={`https://testnet.bscscan.com/tx/${purchase.payment.txHash}`} target="_blank" rel="noreferrer"><code>{purchase.payment.txHash}</code> ↗</a></p>
