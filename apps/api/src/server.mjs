@@ -461,6 +461,14 @@ const server = createServer(async (req, res) => {
   } catch (error) {
     const status = error?.statusCode || 500;
     if (status >= 500) console.error("PLAN B API request failed:", error);
+    // A handler may fail after it has already written its response. Never try
+    // to send a second set of headers: that throws ERR_HTTP_HEADERS_SENT and
+    // can terminate the API process, invalidating every in-memory session.
+    if (res.headersSent) {
+      console.error("PLAN B API handler failed after response headers were sent.");
+      if (!res.writableEnded) res.end();
+      return;
+    }
     return send(res, status, { error: status >= 500 ? "Internal server error" : (error?.message || "Request failed") });
   }
 });
