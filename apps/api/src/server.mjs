@@ -319,6 +319,24 @@ const server = createServer(async (req, res) => {
       if (!config) return send(res, 503, { error: "Testnet payment receiver is not configured" });
       return send(res, 200, config);
     }
+    if (req.method === "GET" && url.pathname === "/api/v1/testnet/wallet/summary") {
+      const wallet = String(url.searchParams.get("wallet") || "").trim();
+      if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });
+      const [balanceWei, state] = await Promise.all([rpc("eth_getBalance", [wallet, "latest"]), load()]);
+      const tickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());
+      const wei = BigInt(balanceWei || "0x0");
+      const whole = wei / 1000000000000000000n;
+      const fraction = (wei % 1000000000000000000n).toString().padStart(18, "0").slice(0, 8);
+      return send(res, 200, {
+        wallet,
+        chainId: TESTNET_CHAIN_ID,
+        currency: "tBNB",
+        balanceWei: wei.toString(),
+        balance: whole.toString() + "." + fraction,
+        purchaseCount: tickets.length,
+        purchases: tickets
+      });
+    }
     if (req.method === "GET" && url.pathname === "/api/v1/testnet/tickets") {
       const wallet = String(url.searchParams.get("wallet") || "").trim();
       if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });
