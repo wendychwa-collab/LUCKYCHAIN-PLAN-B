@@ -472,8 +472,8 @@ const server = createServer(async (req, res) => {
       if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
       const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
       if (!access.ok) return send(res, access.status, { message: access.message });
-      if (!postgresStore) return send(res, 503, { message: "奖金规则需要持久化 PostgreSQL。" });
-      return send(res, 200, { current: await postgresStore.getActivePrizeRule(), latest: await postgresStore.getLatestPrizeRule() });
+      if (!postgresStore) return send(res, 200, { current: null, latest: null, storage: "json-ephemeral" });
+      return send(res, 200, { current: await postgresStore.getActivePrizeRule(), latest: await postgresStore.getLatestPrizeRule(), storage: "postgresql" });
     }
     if (url.pathname === "/api/v1/admin/prize-rules" && req.method === "POST") {
       const origin = String(req.headers.origin || "");
@@ -482,11 +482,11 @@ const server = createServer(async (req, res) => {
       if (!access.ok) return send(res, access.status, { message: access.message });
       if (!postgresStore) return send(res, 503, { message: "奖金规则需要持久化 PostgreSQL。" });
       const input = await body(req);
-      const saved = await postgresStore.createPrizeRuleVersion({
+      const saved = await withMutationLock(() => postgresStore.createPrizeRuleVersion({
         firstPrizeMultiplier: input.firstPrizeMultiplier,
         secondPrizeMultiplier: input.secondPrizeMultiplier,
         actorId: access.session?.userId || access.session?.username || "owner"
-      });
+      }));
       await recordAdminAudit(req, "draw.prize-rules.created", { version: saved.version, rulePayload: saved.rulePayload });
       return send(res, 201, { message: "新的不可变奖金规则版本已生效；只影响之后购买的注单。", rule: saved });
     }
