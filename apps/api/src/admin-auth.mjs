@@ -146,7 +146,10 @@ function audit(state, admin, action, detail = {}) {
   state.audit = state.audit.slice(0, 2000);
 }
 function response(res, send, status, data) {
-  return send(res, status, data);
+  send(res, status, data);
+  // The server uses this boolean to stop routing after a handled response.
+  // Returning send() is unsafe because ServerResponse.end() returns undefined.
+  return true;
 }
 function message(res, send, status, text) {
   return response(res, send, status, { message: text });
