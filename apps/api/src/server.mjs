@@ -8,6 +8,7 @@ import * as openpgp from "openpgp";
 import { PROJECT_ID, calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
 import { handleAdminAuthRoute, authorizeAdminSession, recordAdminAudit } from "./admin-auth.mjs";
 import { paginateWalletTickets } from "./history-pagination.mjs";
+import { reconcileTicket } from "./settlement.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const port = Number(process.env.PORT || 4000);
@@ -22,7 +23,7 @@ const READ_RATE_MAX = Math.max(30, Number(process.env.READ_RATE_MAX || 300));
 const WRITE_RATE_MAX = Math.max(3, Number(process.env.WRITE_RATE_MAX || 10));
 const publicKeyFile = process.env.OWNER_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.OWNER_PUBLIC_KEY_FILE) : "";
 const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE) : "";
-const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [], tickets: [] };
+const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [], tickets: [], settlements: [] };
 let cryptoWorker;
 let cryptoWorkerStatus = "disabled";
 let mutationQueue = Promise.resolve();
@@ -36,7 +37,7 @@ function withMutationLock(task) {
 async function load() {
   try {
     const parsed = JSON.parse(await readFile(dataFile, "utf8"));
-    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [], tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [] };
+    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [], tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [], settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [] };
   } catch (error) {
     if (error?.code === "ENOENT") return structuredClone(defaultState);
     throw error;
@@ -170,12 +171,30 @@ async function verifyReleasedRecord(released) {
 }
 async function syncCompletedDraws(state) {
   let changed = false;
+  const knownKeys = new Set(state.settlements.map(item => item.idempotencyKey));
   for (const draw of state.draws) {
-    if (draw.status === "completed") continue;
     const released = await readReleased(draw.round);
-    if (released) {
+    if (!released) continue;
+    if (draw.status !== "completed") {
       draw.status = "completed";
       draw.completedAt = released.releasedAt;
+      changed = true;
+    }
+    for (const ticket of state.tickets.filter(item => String(item.round || "") === String(draw.round))) {
+      const result = reconcileTicket(ticket, {
+        round: String(draw.round),
+        version: Number(draw.releaseVersion || 1),
+        status: "completed",
+        mainNumbers: released.mainNumbers,
+        specialNumber: released.specialNumber
+      });
+      if (knownKeys.has(result.idempotencyKey)) continue;
+      state.settlements.push({
+        ...result,
+        settledAt: new Date().toISOString(),
+        payoutStatus: result.isWinner ? "pending-prize-amount-rule" : "no-prize"
+      });
+      knownKeys.add(result.idempotencyKey);
       changed = true;
     }
   }
@@ -381,9 +400,17 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/v1/testnet/wallet/summary") {
       const wallet = String(url.searchParams.get("wallet") || "").trim();
       if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });
-      const state = await load();
+      const state = await withMutationLock(async () => {
+        const current = await load();
+        await syncCompletedDraws(current);
+        return current;
+      });
       const walletTickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());
       const history = paginateWalletTickets(walletTickets, url);
+      const settlementByTicket = new Map(state.settlements
+        .filter(item => walletTickets.some(ticket => ticket.ticketId === item.ticketId))
+        .sort((a, b) => String(b.settledAt).localeCompare(String(a.settledAt)))
+        .map(item => [item.ticketId, item]));
       let balanceWei = null;
       try { balanceWei = await rpc("eth_getBalance", [wallet, "latest"]); } catch {}
       const wei = balanceWei === null ? null : BigInt(balanceWei || "0x0");
@@ -397,7 +424,7 @@ const server = createServer(async (req, res) => {
         balance: wei === null ? null : whole.toString() + "." + fraction,
         balanceAvailable: wei !== null,
         purchaseCount: history.totalCount,
-        purchases: history.items,
+        purchases: history.items.map(ticket => ({ ...ticket, settlement: settlementByTicket.get(ticket.ticketId) || null })),
         nextCursor: history.nextCursor,
         pageSize: history.limit
       });
@@ -405,10 +432,23 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/v1/testnet/tickets") {
       const wallet = String(url.searchParams.get("wallet") || "").trim();
       if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });
-      const state = await load();
+      const state = await withMutationLock(async () => {
+        const current = await load();
+        await syncCompletedDraws(current);
+        return current;
+      });
       const walletTickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());
       const history = paginateWalletTickets(walletTickets, url);
-      return send(res, 200, { tickets: history.items, totalCount: history.totalCount, nextCursor: history.nextCursor, pageSize: history.limit });
+      const settlementByTicket = new Map(state.settlements
+        .filter(item => walletTickets.some(ticket => ticket.ticketId === item.ticketId))
+        .sort((a, b) => String(b.settledAt).localeCompare(String(a.settledAt)))
+        .map(item => [item.ticketId, item]));
+      return send(res, 200, {
+        tickets: history.items.map(ticket => ({ ...ticket, settlement: settlementByTicket.get(ticket.ticketId) || null })),
+        totalCount: history.totalCount,
+        nextCursor: history.nextCursor,
+        pageSize: history.limit
+      });
     }
     if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/verify") {
       const input = await body(req);
