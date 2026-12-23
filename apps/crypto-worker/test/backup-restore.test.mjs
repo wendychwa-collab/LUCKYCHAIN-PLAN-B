@@ -129,6 +129,13 @@ test("file manifest verifies count, relative paths, sizes and SHA-256", async t 
   const archive = await runTar(["-czf", "-", "-C", source, ...entries], null, true);
   assert.equal(manifest.fileCount, 5);
   assert.deepEqual(await verifyArchiveManifest(archive, manifest), { fileCount: 5, verified: true });
+  const restored = join(root, "manifest-restored");
+  await restoreArchiveSafely(archive, restored);
+  assert.equal(await readFile(join(restored, "tokens", "token.db"), "utf8"), "token-fixture");
+  assert.equal(await readFile(join(restored, "softhsm", "config"), "utf8"), "config-fixture");
+  assert.equal(await readFile(join(restored, "keys", "key.pub"), "utf8"), "public-fixture");
+  assert.equal(await readFile(join(restored, "plan-b.json"), "utf8"), "{}");
+  assert.equal(await readFile(join(restored, "admin-auth.json"), "utf8"), "{}");
   const tampered = structuredClone(manifest);
   tampered.files[0].sha256 = "0".repeat(64);
   await assert.rejects(() => verifyArchiveManifest(archive, tampered), /manifest mismatch/i);
