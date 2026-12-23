@@ -131,3 +131,16 @@
   .number-zones-grid .number-picker .ball-ganzhi{font-size:9px}
   .number-zones-grid .number-picker .ball-animal{font-size:10px}
 }
+
+
+/* Match the picker and ticket preview panel heights on desktop. */
+@media (min-width: 761px) {
+  .play-layout { align-items: stretch; }
+  .play-layout > .picker-panel,
+  .play-layout > .ticket-panel { box-sizing: border-box; height: 100%; min-height: 100%; }
+  .play-layout > .ticket-panel { position: relative; top: auto; display: flex; flex-direction: column; }
+  .play-layout > .ticket-panel > .ticket-submit { margin-top: auto; }
+}
+/* Number-selection balls intentionally show digits only. */
+.number-zones-grid .number-picker button { gap: 0; }
+.number-zones-grid .number-picker .ball-number { display: block; font-size: clamp(15px, 1.35vw, 19px); line-height: 1; }
