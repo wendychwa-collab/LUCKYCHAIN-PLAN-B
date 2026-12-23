@@ -112,11 +112,16 @@ export default function AccountPage() {
             {loading ? <p className="wallet-intro">正在讀取交易紀錄…</p> : !summary?.purchases?.length ? <p className="wallet-intro">目前沒有已驗證的投注付款紀錄。完成測試網付款後，注單及交易哈希會顯示在這裡。</p> : (
               <div className="wallet-purchase-list">
                 {summary.purchases.map(purchase => <article className="wallet-purchase-item" key={purchase.ticketId}>
-                  <div className="wallet-purchase-top"><strong>注單 {purchase.ticketId.slice(0,8)}</strong><span>已驗證付款</span></div>
-                  <p><b>平码</b> {purchase.mainNumbers.map(n=>String(n).padStart(2,"0")).join(" · ")}</p>
-                  <p><b>特码</b> <em>{String(purchase.specialNumber).padStart(2,"0")}</em></p>
+                  <div className="wallet-purchase-top"><strong>投注紀錄</strong><span>已驗證付款</span></div>
+                  <div className="wallet-purchase-selection">
+                    <p><b>平码</b> <span>{purchase.mainNumbers.map(n=>String(n).padStart(2,"0")).join(" · ")}</span></p>
+                    <p><b>特码</b> <em>{String(purchase.specialNumber).padStart(2,"0")}</em></p>
+                  </div>
+                  <div className="wallet-purchase-identifiers">
+                    <p><b>注單編號：</b><code>{purchase.ticketId}</code></p>
+                    <p><b>鏈路哈希：</b><a href={`https://testnet.bscscan.com/tx/${purchase.payment.txHash}`} target="_blank" rel="noreferrer"><code>{purchase.payment.txHash}</code> ↗</a></p>
+                  </div>
                   <div className="wallet-purchase-meta"><span>{new Date(purchase.createdAt).toLocaleString("zh-CN")}</span><strong>0.0001 tBNB</strong></div>
-                  <a href={`https://testnet.bscscan.com/tx/${purchase.payment.txHash}`} target="_blank" rel="noreferrer">查看鏈上交易 ↗</a>
                 </article>)}
               </div>
             )}
