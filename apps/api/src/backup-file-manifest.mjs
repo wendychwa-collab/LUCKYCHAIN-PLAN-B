@@ -99,3 +99,11 @@ export function canonicalJson(value) {
   }
   return JSON.stringify(value);
 }
+
+export function assertBackupKeyFingerprint(key, expectedFingerprint) {
+  const actual = createHash("sha256").update(key).digest("hex");
+  if (typeof expectedFingerprint !== "string" || actual !== expectedFingerprint) {
+    throw new Error("SoftHSM backup key fingerprint does not match the configured secret");
+  }
+  return actual;
+}
