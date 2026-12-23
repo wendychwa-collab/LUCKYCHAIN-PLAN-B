@@ -1,8 +1,9 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
-import { mkdir, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createSoftHsmBackupStore } from "../../api/src/postgres-backup-store.mjs";
+import { assertSafeTree, restoreArchiveSafely, validateArchive } from "../../api/src/backup-archive.mjs";
 
 const mode = process.argv[2];
 const dataDir = resolve(process.argv[3] || process.env.PLANB_PERSISTENT_DIR || "/var/data");
@@ -19,8 +20,8 @@ function runTar(args, input = null, collectStdout = false) {
     const stderr = [];
     child.stdout?.on("data", chunk => stdout.push(chunk));
     child.stderr.on("data", chunk => stderr.push(chunk));
-    child.on("error", reject);
-    child.on("close", code => {
+    child.once("error", reject);
+    child.once("close", code => {
       if (code !== 0) return reject(new Error("tar failed: " + Buffer.concat(stderr).toString("utf8").slice(0, 1000)));
       resolvePromise(Buffer.concat(stdout));
     });
@@ -30,9 +31,6 @@ function runTar(args, input = null, collectStdout = false) {
 }
 
 async function archiveToken() {
-  // Keep key material and all application state together across ephemeral
-  // container replacement. Never rotate the database backup from a partial
-  // local filesystem snapshot.
   const required = ["tokens", "softhsm", "keys", "plan-b.json", "admin-auth.json"];
   const optional = ["queue", "released", "audit.ndjson"];
   for (const path of required) await stat(resolve(dataDir, path));
@@ -41,14 +39,11 @@ async function archiveToken() {
     try { await stat(resolve(dataDir, path)); entries.push(path); }
     catch (error) { if (error?.code !== "ENOENT") throw error; }
   }
+  await assertSafeTree(dataDir, entries);
   const archive = await runTar(["-czf", "-", "-C", dataDir, ...entries], null, true);
   if (!archive.length) throw new Error("SoftHSM and application-state archive is empty");
+  await validateArchive(archive);
   return archive;
-}
-
-async function restoreToken(archive) {
-  await mkdir(dataDir, { recursive: true, mode: 0o700 });
-  await runTar(["-xzf", "-", "-C", dataDir], archive, false);
 }
 
 try {
@@ -67,10 +62,7 @@ try {
       if (createHash("sha256").update(archive).digest("hex") !== row.archive_sha256) {
         throw new Error("SoftHSM backup archive integrity check failed");
       }
-      await restoreToken(archive);
-      for (const path of ["tokens", "softhsm", "keys", "plan-b.json", "admin-auth.json"]) {
-        await stat(resolve(dataDir, path));
-      }
+      await restoreArchiveSafely(archive, dataDir);
       process.stdout.write("RESTORED=1\\n");
     }
   } else if (mode === "save") {
