@@ -316,6 +316,14 @@ export default function AdminDrawsPage() {
             <small>預定時間：{taipeiTime(draw.scheduledAt)} GMT+8</small>
             <small>Commitment：{draw.commitment.slice(0, 32)}…</small>
             {draw.status === "completed" && <small>平码：{(draw.mainNumbers ?? []).map(n => String(n).padStart(2, "0")).join(" · ")}　特码：{String(draw.specialNumber ?? "").padStart(2, "0")}</small>}
+            {draw.status === "completed" && <small>正式版本：V{draw.releaseVersion || 1}{draw.correctionPending ? " · 更正版本排程中" : ""}</small>}
+            {draw.status === "completed" && <button type="button" className="admin-action-button" onClick={() => {
+              setManualRound(draw.round);
+              setManualSupersedesVersion(String(draw.releaseVersion || 1));
+              setManualDate("");
+              setManualCorrectionReason("");
+              setNotice("已選擇第 " + draw.round + " 期 V" + (draw.releaseVersion || 1) + "；請填寫更正日期、原因及新號碼。");
+            }} disabled={Boolean(draw.correctionPending)}>建立更正版本</button>}
             {draw.releasedAt && <small>解密釋出：{taipeiTime(draw.releasedAt)}</small>}
           </div>
           <span className="admin-status-chip">{draw.status === "completed" ? "已完成" : "排程中"}</span>
