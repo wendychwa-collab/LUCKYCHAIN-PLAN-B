@@ -220,7 +220,7 @@ test("real admin JSON import, normalized persistence, save and reconnect preserv
   const reopened = createAdminAuthPostgresStore({ databaseUrl });
   const afterRestart = await reopened.loadState();
   assert.equal(afterRestart.ownerAdminId, adminId);
-  assert.equal(afterRestart.sessions[0].tokenHash, fixture.sessions[0].tokenHash);
+  assert.ok(afterRestart.sessions.some(session => session.tokenHash === fixture.sessions[0].tokenHash), "the imported session remains intact after a separate API process writes and restarts");
   assert.equal(afterRestart.audit[0].action, "auth.login.success");
   assert.ok(afterRestart.audit.some(event => event.action === "owner.synthetic.after-save"));
   const persistedRows = await pool.query(`
