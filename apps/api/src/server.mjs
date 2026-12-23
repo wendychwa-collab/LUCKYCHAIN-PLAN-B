@@ -20,7 +20,7 @@ const READ_RATE_MAX = Math.max(30, Number(process.env.READ_RATE_MAX || 300));
 const WRITE_RATE_MAX = Math.max(3, Number(process.env.WRITE_RATE_MAX || 10));
 const publicKeyFile = process.env.OWNER_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.OWNER_PUBLIC_KEY_FILE) : "";
 const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE) : "";
-const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [] };
+const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [], tickets: [] };
 let cryptoWorker;
 let cryptoWorkerStatus = "disabled";
 let mutationQueue = Promise.resolve();
@@ -34,7 +34,7 @@ function withMutationLock(task) {
 async function load() {
   try {
     const parsed = JSON.parse(await readFile(dataFile, "utf8"));
-    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [] };
+    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [], tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [] };
   } catch (error) {
     if (error?.code === "ENOENT") return structuredClone(defaultState);
     throw error;
@@ -319,7 +319,7 @@ const server = createServer(async (req, res) => {
       if (!config) return send(res, 503, { error: "Testnet payment receiver is not configured" });
       return send(res, 200, config);
     }
-    if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/verify") {
+    if (req.method === "GET" && url.pathname === "/api/v1/testnet/tickets") {\n      const wallet = String(url.searchParams.get("wallet") || "").trim();\n      if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });\n      const state = await load();\n      const tickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());\n      return send(res, 200, { tickets });\n    }\n    if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/verify") {
       const input = await body(req);
       return await withMutationLock(async () => {
         const txHash = String(input.txHash || "").toLowerCase();
@@ -336,6 +336,7 @@ const server = createServer(async (req, res) => {
           status: "testnet-paid"
         };
         state.payments.unshift({ txHash: verified.txHash.toLowerCase(), ticketId: ticket.ticketId, wallet: verified.wallet.toLowerCase(), createdAt: ticket.createdAt });
+        state.tickets.unshift(ticket);
         await save(state);
         return send(res, 201, ticket);
       });
