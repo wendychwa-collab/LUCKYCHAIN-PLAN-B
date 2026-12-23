@@ -76,7 +76,7 @@ test("PostgreSQL-backed API, SoftHSM and all draw views share one immutable rele
       rootPool = new Pool({ connectionString: databaseUrl, ssl: false, max: 2 });
       await rootPool.query('CREATE SCHEMA "' + schemaName + '"');
       const scopedUrl = new URL(databaseUrl);
-      scopedUrl.searchParams.set("options", "-c search_path=" + schemaName + ",public");
+      scopedUrl.searchParams.set("options", "-c search_path=" + schemaName);
       scopedDatabaseUrl = scopedUrl.toString();
 
       await writeFile(dataFile, JSON.stringify(defaultState), { mode: 0o600 });
