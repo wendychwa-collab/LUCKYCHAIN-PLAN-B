@@ -177,7 +177,7 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
 
     req = makeRequest("/api/v1/admin/users", "POST", {}, authenticatedCookie);
     res = makeResponse();
-    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ username: "editor01", displayName: "Test Editor", roles: ["clue_editor"] }));
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ username: "editor01", displayName: "Test Editor", roles: ["draw_operator"] }));
     assert.equal(res.status, 201);
     assert.equal(typeof res.data.initialPassword, "string");
     assert.equal(res.data.initialPassword.length >= 24, true);
