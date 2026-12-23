@@ -226,10 +226,9 @@ export async function createPostgresStore({
       const stateResult = await client.query("SELECT state FROM planb_app_state WHERE singleton = TRUE FOR UPDATE");
       const state = stateResult.rows[0].state;
       const draw = (state.draws || []).find(item => String(item.round) === String(round));
-      if (draw) {
-        draw.correctionPending = true;
-        draw.correctionRequestId = requestId;
-      }
+      if (!draw) throw Object.assign(new Error("The draw state row is missing; refusing correction"), { statusCode: 409 });
+      draw.correctionPending = true;
+      draw.correctionRequestId = requestId;
       await client.query(
         "UPDATE planb_app_state SET state = $1::jsonb, revision = revision + 1, updated_at = now() WHERE singleton = TRUE",
         [JSON.stringify(state)]
