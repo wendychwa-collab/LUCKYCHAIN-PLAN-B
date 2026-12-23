@@ -26,6 +26,7 @@ const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? re
 const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [], tickets: [], settlements: [] };
 let cryptoWorker;
 let cryptoWorkerStatus = "disabled";
+let drawSyncTimer;
 let mutationQueue = Promise.resolve();
 
 function withMutationLock(task) {
@@ -593,6 +594,13 @@ const server = createServer(async (req, res) => {
 
 server.listen(port, "0.0.0.0", () => {
   console.log(`PLAN B API listening on :${port}`);
+  const syncReleasedDraws = () => withMutationLock(async () => {
+    const state = await load();
+    await syncCompletedDraws(state);
+  }).catch(error => console.error("PLAN B scheduled draw reconciliation failed:", error?.message || "unknown"));
+  void syncReleasedDraws();
+  drawSyncTimer = setInterval(syncReleasedDraws, 5000);
+  drawSyncTimer.unref?.();
   if (process.env.START_CRYPTO_WORKER === "true") {
     cryptoWorkerStatus = "starting";
     const workerPath = resolve(repoRoot, "apps/crypto-worker/src/worker.mjs");
@@ -619,6 +627,7 @@ server.listen(port, "0.0.0.0", () => {
 });
 
 function shutdown() {
+  if (drawSyncTimer) clearInterval(drawSyncTimer);
   cryptoWorker?.kill("SIGTERM");
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(1), 10000).unref();
