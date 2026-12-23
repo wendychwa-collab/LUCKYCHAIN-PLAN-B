@@ -75,7 +75,7 @@ export default function AdminDrawsPage() {
       return "{" + Object.keys(value as Record<string, unknown>).sort()
         .map(key => JSON.stringify(key) + ":" + canonicalJson((value as Record<string, unknown>)[key])).join(",") + "}";
     }
-    return JSON.stringify(value);
+    return JSON.stringify(value) ?? "null";
   }
 
   function bytesToBase64(bytes: Uint8Array): string {
@@ -106,6 +106,7 @@ export default function AdminDrawsPage() {
         throw new Error("必須輸入六個互不重複的平码，以及一個與平码不同的特码（01–49）。");
       }
       if (!ownerPrivateKeyFile) throw new Error("請選擇 OWNER 的 PGP 私鑰檔。");
+      const keyFile = ownerPrivateKeyFile;
       const releaseAt = new Date(manualDate + "T21:00:00+08:00").toISOString();
       if (Date.parse(releaseAt) <= Date.now()) throw new Error("開獎日期與時間必須是未來的台北時間 21:00。");
 
@@ -151,7 +152,7 @@ export default function AdminDrawsPage() {
           ciphertext: bytesToBase64(ciphertext)
         }
       };
-      const privateKey = await openpgp.readPrivateKey({ armoredKey: await ownerPrivateKeyFile.text() });
+      const privateKey = await openpgp.readPrivateKey({ armoredKey: await keyFile.text() });
       const signingKey = await openpgp.decryptKey({ privateKey, passphrase: ownerPassphrase });
       const message = await openpgp.createMessage({ text: canonicalJson(unsignedManifest) });
       const armoredSignature = await openpgp.sign({ message, signingKeys: signingKey, detached: true });
