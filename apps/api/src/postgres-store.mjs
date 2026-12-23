@@ -7,6 +7,15 @@ import { fileURLToPath } from "node:url";
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 const defaultMigrationsDir = resolve(moduleDir, "../migrations");
 
+function multiplyAtomicByMultiplier(amountAtomic, multiplier) {
+  const value = String(multiplier || "");
+  if (!/^\\d{1,12}(?:\\.\\d{1,8})?$/.test(value)) throw new Error("Prize multiplier is invalid");
+  const [whole, fraction = ""] = value.split(".");
+  const scale = 10n ** BigInt(fraction.length);
+  const multiplierScaled = BigInt(whole) * scale + BigInt(fraction || "0");
+  return ((BigInt(amountAtomic) * multiplierScaled + scale / 2n) / scale).toString();
+}
+
 export async function createPostgresStore({
   databaseUrl = process.env.DATABASE_URL,
   migrationsDir = defaultMigrationsDir,
@@ -123,8 +132,8 @@ export async function createPostgresStore({
         await client.query(
           `INSERT INTO draw_tickets(
             ticket_id,wallet_address,round_id,main_numbers,special_number,stake_atomic,currency_code,
-            odds_snapshot,rules_version,payment_tx_hash,payment_chain_id,payment_verified_at,created_at
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13)
+            odds_snapshot,rules_version,payment_tx_hash,payment_chain_id,payment_verified_at,created_at,prize_rule_version
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14)
           ON CONFLICT (ticket_id) DO NOTHING`,
           [
             ticketId, wallet, ticket.round && (state.draws || []).some(draw => String(draw.round) === String(ticket.round)) ? String(ticket.round) : null,
@@ -132,7 +141,8 @@ export async function createPostgresStore({
             String(payment.amountWei || "0"), String(payment.currency || "unknown"),
             JSON.stringify(ticket.oddsSnapshot || { status: "payout-odds-not-configured" }),
             String(ticket.rulesVersion || "legacy-unavailable"), txHash,
-            Number(payment.chainId || 0), paidAt, paidAt
+            Number(payment.chainId || 0), paidAt, paidAt,
+            Number.isInteger(ticket.prizeRuleVersion) ? ticket.prizeRuleVersion : null
           ]
         );
       }
@@ -352,6 +362,46 @@ export async function createPostgresStore({
     }
   }
 
+  async function getActivePrizeRule() {
+    const result = await pool.query(
+      "SELECT version,effective_at,rule_payload FROM prize_rule_versions WHERE effective_at <= now() ORDER BY effective_at DESC,version DESC LIMIT 1"
+    );
+    const row = result.rows[0];
+    return row ? { version: Number(row.version), effectiveAt: row.effective_at, rulePayload: row.rule_payload } : null;
+  }
+
+  async function createPrizeRuleVersion({ firstPrizeMultiplier, secondPrizeMultiplier, actorId }) {
+    const first = String(firstPrizeMultiplier || "");
+    const second = String(secondPrizeMultiplier || "");
+    if (!/^\\d{1,12}(?:\\.\\d{1,8})?$/.test(first) || !/^\\d{1,12}(?:\\.\\d{1,8})?$/.test(second) ||
+        Number(first) <= 0 || Number(second) <= 0) {
+      throw Object.assign(new Error("Both prize multipliers must be positive decimals with up to 8 decimal places"), { statusCode: 400 });
+    }
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const next = await client.query("SELECT COALESCE(MAX(version),0) + 1 AS version FROM prize_rule_versions");
+      const version = Number(next.rows[0].version);
+      const rulePayload = {
+        calculation: "stake-atomic-times-multiplier-rounded-half-up",
+        currency: "tBNB",
+        firstPrizeMultiplier: first,
+        secondPrizeMultiplier: second
+      };
+      await client.query(
+        "INSERT INTO prize_rule_versions(id,version,effective_at,rule_payload,created_by) VALUES ($1,$2,now(),$3::jsonb,$4)",
+        [randomUUID(), version, JSON.stringify(rulePayload), String(actorId)]
+      );
+      await client.query("COMMIT");
+      return { version, effectiveAt: new Date().toISOString(), rulePayload };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async function getReleaseRecord(round, version = 1) {
     const result = await pool.query(
       "SELECT release_record FROM draw_release_records WHERE round_id = $1 AND version = $2",
@@ -370,7 +420,7 @@ export async function createPostgresStore({
       );
       if (!release.rowCount) throw new Error("Cannot reconcile a draw without a persisted immutable release version");
       const ticketRows = await client.query(
-        "SELECT ticket_id,round_id,main_numbers,special_number,created_at FROM draw_tickets WHERE round_id = $1 ORDER BY created_at,ticket_id",
+        "SELECT ticket_id,round_id,main_numbers,special_number,created_at,stake_atomic,currency_code,odds_snapshot,prize_rule_version FROM draw_tickets WHERE round_id = $1 ORDER BY created_at,ticket_id",
         [String(round)]
       );
       const stateResult = await client.query("SELECT state FROM planb_app_state WHERE singleton = TRUE FOR UPDATE");
@@ -429,11 +479,34 @@ export async function createPostgresStore({
             );
           }
         }
+        let payoutAmountAtomic = null;
+        let payoutStatus = result.isWinner ? "pending-prize-amount-rule" : "no-prize";
+        const oddsSnapshot = row.odds_snapshot || {};
+        const multiplier = result.prizeLevel === "FIRST"
+          ? oddsSnapshot.firstPrizeMultiplier
+          : result.prizeLevel === "SECOND" ? oddsSnapshot.secondPrizeMultiplier : null;
+        if (result.isWinner && multiplier) {
+          payoutAmountAtomic = multiplyAtomicByMultiplier(row.stake_atomic, multiplier);
+          await client.query(
+            `INSERT INTO prize_ledger_entries(
+              id,ticket_id,reconciliation_id,entry_type,amount_atomic,currency_code,idempotency_key
+            ) VALUES ($1,$2,$3,'PRIZE_CREDIT',$4,$5,$6)
+            ON CONFLICT (idempotency_key) DO NOTHING`,
+            [
+              randomUUID(), result.ticketId, reconciliation.id, payoutAmountAtomic,
+              row.currency_code, "prize-credit:" + result.idempotencyKey
+            ]
+          );
+          payoutStatus = "credited-testnet-ledger";
+        }
         if (inserted.rowCount && !known.has(result.idempotencyKey)) {
           state.settlements.push({
             ...result,
             settledAt: new Date().toISOString(),
-            payoutStatus: result.isWinner ? "pending-prize-amount-rule" : "no-prize"
+            payoutStatus,
+            payoutAmountAtomic,
+            payoutCurrency: row.currency_code,
+            prizeRuleVersion: row.prize_rule_version == null ? null : Number(row.prize_rule_version)
           });
           known.add(result.idempotencyKey);
           insertedCount += 1;
@@ -522,6 +595,8 @@ export async function createPostgresStore({
     listQueuedManifests,
     saveReleaseRecord,
     reconcileRound,
+    getActivePrizeRule,
+    createPrizeRuleVersion,
     getReleaseRecord,
     appendAudit,
     importQueueFiles,
