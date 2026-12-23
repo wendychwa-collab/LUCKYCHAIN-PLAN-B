@@ -171,6 +171,14 @@ async function verifyReleasedRecord(released) {
   await verifyOwnerSignature(released?.signedManifest, armored, fingerprint);
   const signed = released.signedManifest;
   const metadata = validateEncryptedManifest(signed, { requireFuture: false });
+  const releaseVersion = Number(released.releaseVersion || 1);
+  if (!Number.isInteger(releaseVersion) || releaseVersion < 1 ||
+      Number(signed.releaseVersion || 1) !== releaseVersion ||
+      (releaseVersion === 1 && signed.supersedesVersion != null) ||
+      (releaseVersion > 1 && Number(signed.supersedesVersion) !== releaseVersion - 1) ||
+      (releaseVersion > 1 && Number(released.supersedesVersion) !== releaseVersion - 1)) {
+    throw new Error("Released draw version chain is invalid");
+  }
   if (released?.schema !== "planb.released-draw.v1" || released.project !== PROJECT_ID) throw new Error("Released record schema or project identifier is invalid");
   if (String(released.round) !== metadata.round || String(signed.round) !== metadata.round) throw new Error("Released round does not match signed manifest");
   if (released.scheduledAt !== metadata.releaseAt) throw new Error("Released schedule timestamp does not match signed manifest");
