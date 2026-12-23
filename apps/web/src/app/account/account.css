@@ -109,3 +109,11 @@
 .wallet-purchase-item>a{display:inline-block;margin-top:12px;color:#d0ad68;font-size:10px}
 .wallet-purchase-item>a:hover{text-decoration:underline}
 @media(max-width:620px){.wallet-purchase-item{padding:13px}.wallet-balance-main{margin:18px 0 10px}}
+
+
+/* Keep external on-chain funds and platform stored credit visually separate. */
+.wallet-credit-panel{background:linear-gradient(135deg,rgba(31,39,52,.98),rgba(17,24,31,.98));border-color:rgba(133,163,196,.3)}
+.wallet-credit-main{display:flex;align-items:baseline;gap:12px;margin:22px 0 12px}
+.wallet-credit-main strong{font:500 clamp(27px,4.5vw,42px) Georgia,serif;color:#b9cde3;letter-spacing:.02em}
+.wallet-credit-main span{font-size:13px;color:#aabbd0}
+.wallet-credit-panel .wallet-kicker{color:#a9c2df}
