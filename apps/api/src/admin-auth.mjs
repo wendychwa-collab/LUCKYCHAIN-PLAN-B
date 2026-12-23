@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, createHash, timingSafeEqual, createHmac, scryp
 import { promisify } from "node:util";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { createAdminAuthPostgresStore } from "./admin-auth-postgres-store.mjs";
 
 const scryptAsync = promisify(scrypt);
 const COOKIE = "__Host-planb_admin_session";
@@ -9,6 +10,8 @@ const SESSION_MS = 8 * 60 * 60 * 1000;
 const MFA_FRESH_MS = 15 * 60 * 1000;
 const ALLOWED_ROLES = new Set(["draw_operator", "special_custodian", "security_auditor"]);
 const stateFile = resolve(process.env.PLANB_ADMIN_AUTH_FILE || (process.env.PLANB_PERSISTENT_DIR ? `${process.env.PLANB_PERSISTENT_DIR}/admin-auth.json` : "./data/admin-auth.json"));
+const postgresAuthEnabled = process.env.PLANB_ADMIN_AUTH_STORE === "postgres";
+const postgresAuthStore = postgresAuthEnabled ? createAdminAuthPostgresStore() : null;
 let mutationQueue = Promise.resolve();
 const loginAttempts = new Map();
 
@@ -19,6 +22,7 @@ function emptyState() {
   };
 }
 async function loadState() {
+  if (postgresAuthStore) return postgresAuthStore.loadState();
   try {
     const parsed = JSON.parse(await readFile(stateFile, "utf8"));
     return { ...emptyState(), ...parsed,
@@ -38,6 +42,7 @@ async function loadState() {
   }
 }
 async function saveState(state) {
+  if (postgresAuthStore) return postgresAuthStore.saveState(state);
   await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
   const temp = stateFile + ".tmp-" + randomUUID();
   await writeFile(temp, JSON.stringify(state), { encoding: "utf8", mode: 0o600, flag: "wx" });
@@ -529,7 +534,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     if (!found) { message(res, send, 401, "請先完成管理員登入及 MFA 驗證。"); return true; }
     if (!found.admin.roles.includes("owner") && !found.admin.roles.includes("system_admin")) { message(res, send, 403, "此帳號沒有系統總覽權限。"); return true; }
     return response(res, send, 200, {
-      generatedAt: new Date().toISOString(), database: "staging-json-auth-store",
+      generatedAt: new Date().toISOString(), database: postgresAuthEnabled ? "postgres-admin-auth-store" : "staging-json-auth-store",
       metrics: { activeAdmins: state.admins.filter(x => x.active).length, activeSessions: state.sessions.filter(x => x.expiresAt > Date.now()).length, auditEvents: state.audit.length, fallbackRuns: null },
       availability: { adminAuth: true, mfa: true, roleManagement: true },
       note: "管理員身份、MFA、角色、審計與 SoftHSM 開獎管理 API 已連接測試服務。"
