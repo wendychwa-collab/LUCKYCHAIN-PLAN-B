@@ -7,7 +7,6 @@ import WalletIdentity from "../wallet-identity";
 import "./account.css";
 
 const BSC_TESTNET_CHAIN_ID = 97;
-const PLAN_B_API = process.env.NEXT_PUBLIC_PLAN_B_API_URL || "http://localhost:4000";
 type Purchase = {
   ticketId: string;
   mainNumbers: number[];
@@ -28,13 +27,6 @@ type Purchase = {
     prizeRuleVersion?: number | null;
     settledAt: string;
   } | null;
-};
-type DrawResult = {
-  round: string;
-  status: string;
-  mainNumbers?: number[];
-  specialNumber?: number;
-  releasedAt?: string;
 };
 type WalletSummary = {
   wallet: string;
@@ -57,7 +49,6 @@ export default function AccountPage() {
   const chainId = useChainId();
   const { switchChainAsync, isPending: isSwitching } = useSwitchChain();
   const [summary, setSummary] = useState<WalletSummary | null>(null);
-  const [drawResults, setDrawResults] = useState<DrawResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -69,23 +60,15 @@ export default function AccountPage() {
     let active = true;
     setLoading(true);
     setError("");
-    Promise.all([
-      fetch("/api/v1/testnet/wallet/summary?wallet=" + encodeURIComponent(address) + "&limit=6", { cache: "no-store" })
-        .then(async response => {
-          const data = await response.json().catch(() => ({}));
-          if (!response.ok) throw new Error(data.error || "暫時無法讀取錢包餘額與交易紀錄");
-          return data as WalletSummary;
-        }),
-      fetch(PLAN_B_API + "/api/draws", { cache: "no-store" })
-        .then(async response => {
-          if (!response.ok) throw new Error("目前無法讀取官方開獎紀錄");
-          return response.json() as Promise<DrawResult[]>;
-        })
-    ])
-      .then(([walletData, results]) => {
+    fetch("/api/v1/testnet/wallet/summary?wallet=" + encodeURIComponent(address) + "&limit=6", { cache: "no-store" })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "暫時無法讀取錢包餘額與交易紀錄");
+        return data as WalletSummary;
+      })
+      .then(walletData => {
         if (!active) return;
         setSummary(walletData);
-        setDrawResults(Array.isArray(results) ? results : []);
       })
       .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "讀取錢包或官方開獎資料失敗"); })
       .finally(() => { if (active) setLoading(false); });
