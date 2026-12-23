@@ -411,9 +411,17 @@ const server = createServer(async (req, res) => {
         const state = await load();
         const existing = state.payments.find((payment) => payment.txHash === txHash);
         if (existing) return send(res, 409, { error: "This transaction has already been used for a ticket", ticketId: existing.ticketId });
+        // Bind each paid ticket to the next scheduled round at purchase time.
+        // Never infer a round later from the current homepage display.
+        const assignedDraw = state.draws
+          .filter((draw) => draw.status === "scheduled")
+          .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0];
+        if (!assignedDraw) return send(res, 409, { error: "目前沒有可接受投注的已排定期數，請稍後再試。" });
         const verified = await verifyTestnetPayment(input);
         const ticket = {
           ticketId: randomUUID(),
+          round: assignedDraw.round,
+          drawScheduledAt: assignedDraw.scheduledAt,
           mainNumbers: [...input.mainNumbers].sort((a, b) => a - b),
           specialNumber: input.specialNumber,
           payment: verified,
