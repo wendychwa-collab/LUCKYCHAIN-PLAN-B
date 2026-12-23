@@ -132,6 +132,12 @@ test("ticket payment config is testnet-only and rejects BNB mainnet requests", a
   });
   assert.equal(mainnetAttempt.status, 400);
   assert.match((await mainnetAttempt.json()).error, /Chain ID 97/);
+
+  const invalidWallet = await fetch(base + "/api/v1/testnet/tickets?wallet=invalid");
+  assert.equal(invalidWallet.status, 400);
+  const emptyHistory = await fetch(base + "/api/v1/testnet/tickets?wallet=0x2222222222222222222222222222222222222222");
+  assert.equal(emptyHistory.status, 200);
+  assert.deepEqual((await emptyHistory.json()).tickets, []);
 });
 
 test("API accepts only OWNER-signed encrypted manifests and queues no plaintext numbers", async () => {
