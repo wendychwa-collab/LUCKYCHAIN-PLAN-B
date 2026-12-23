@@ -58,7 +58,11 @@ async function recoverExistingRelease(file, manifest, round, ownerPublicKey) {
     throw new Error("Existing release does not match the signed queue manifest; refusing recovery");
   }
 
-  if (postgresStore) await postgresStore.saveReleaseRecord(round, 1, released);
+  if (postgresStore) await postgresStore.withAdvisoryLock(async () => {
+    await postgresStore.saveReleaseRecord(round, 1, released);
+    const outcome = await postgresStore.reconcileRound(round, 1, released);
+    console.log("Recovered release and reconciled tickets:", outcome);
+  });
   await rename(join(queueDir, file), join(queueDir, file + ".released"));
   console.log("Recovered queue marker for already released draw " + round);
   return true;
@@ -109,7 +113,11 @@ async function processManifest(file) {
   } finally {
     await unlink(tempPath).catch(() => {});
   }
-  if (postgresStore) await postgresStore.saveReleaseRecord(validated.round, 1, released);
+  if (postgresStore) await postgresStore.withAdvisoryLock(async () => {
+    await postgresStore.saveReleaseRecord(validated.round, 1, released);
+    const outcome = await postgresStore.reconcileRound(validated.round, 1, released);
+    console.log("Automatically reconciled released draw:", outcome);
+  });
   await rename(queuePath, queuePath + ".released");
   console.log("Released scheduled draw " + validated.round);
 }
