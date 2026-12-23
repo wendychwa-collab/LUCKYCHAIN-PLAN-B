@@ -47,6 +47,10 @@ export default function AdminDrawsPage() {
   const [ownerPrivateKeyFile, setOwnerPrivateKeyFile] = useState<File | null>(null);
   const [ownerPassphrase, setOwnerPassphrase] = useState("");
   const [generatingManifest, setGeneratingManifest] = useState(false);
+  const [prizeRule, setPrizeRule] = useState<any>(null);
+  const [firstPrizeMultiplier, setFirstPrizeMultiplier] = useState("");
+  const [secondPrizeMultiplier, setSecondPrizeMultiplier] = useState("");
+  const [savingPrizeRules, setSavingPrizeRules] = useState(false);
 
   const request = useCallback(async (path: string, init?: RequestInit) => {
     const response = await fetch(path, {
@@ -59,14 +63,21 @@ export default function AdminDrawsPage() {
   }, []);
 
   const load = useCallback(async () => {
-    const data = await request("/api/v1/admin/draws");
+    const [data, rules] = await Promise.all([
+      request("/api/v1/admin/draws"),
+      request("/api/v1/admin/prize-rules")
+    ]);
     setDraws((data.draws ?? []) as Draw[]);
+    setPrizeRule(rules.current || rules.latest || null);
   }, [request]);
 
   useEffect(() => {
     let active = true;
-    request("/api/v1/admin/draws").then(data => {
-      if (active) setDraws((data.draws ?? []) as Draw[]);
+    Promise.all([request("/api/v1/admin/draws"), request("/api/v1/admin/prize-rules")]).then(([data, rules]) => {
+      if (active) {
+        setDraws((data.draws ?? []) as Draw[]);
+        setPrizeRule(rules.current || rules.latest || null);
+      }
     }).catch(reason => {
       if (active) setError(reason instanceof Error ? reason.message : "無法讀取開獎 API");
     }).finally(() => { if (active) setLoading(false); });
@@ -244,6 +255,24 @@ export default function AdminDrawsPage() {
       <div className="admin-eyebrow">CONTROL ROOM / DRAW OPERATIONS</div>
       <h1>手動輸入開獎號碼</h1>
       <p>在離線環境準備六個平码與一個特码，產生 PGP 簽名、加密的開獎 manifest，再將加密檔輸入此模組。伺服器不接收明文號碼。</p>
+    </section>
+
+    <section className="admin-dashboard-panel">
+      <div className="admin-dashboard-head"><div><span className="admin-card-kicker">IMMUTABLE PAYOUT RULES</span><h2>奖金倍率与注单快照</h2></div><span className="admin-status-chip">{prizeRule ? "规则 V" + prizeRule.version : "尚未设定"}</span></div>
+      <p className="admin-dashboard-note">奖金计算采用「投注金额 × 对应中奖倍率」，按投注时生效的规则版本锁定。规则变更只影响之后购买的注单；旧注单仍使用原倍率。计算以 tBNB 最小单位进行，采用四舍五入到最小单位。当前规则：{prizeRule ? "一奖 × " + prizeRule.rulePayload.firstPrizeMultiplier + "；二奖 × " + prizeRule.rulePayload.secondPrizeMultiplier : "尚未配置。未配置前，持久化模式会暂停接受新投注。"} 奖金只记入测试网账本，不会自动向外部钱包转账。</p>
+      <form className="admin-inline-form" onSubmit={savePrizeRules}>
+        <div className="admin-form-grid">
+          <label>一等奖倍率
+            <input value={firstPrizeMultiplier} onChange={event => setFirstPrizeMultiplier(event.target.value)} inputMode="decimal" placeholder="请输入倍率，例如 10 或 10.5" required />
+          </label>
+          <label>二等奖倍率
+            <input value={secondPrizeMultiplier} onChange={event => setSecondPrizeMultiplier(event.target.value)} inputMode="decimal" placeholder="请输入倍率，例如 3 或 3.5" required />
+          </label>
+        </div>
+        <button className="admin-action-button" type="submit" disabled={savingPrizeRules || !firstPrizeMultiplier.trim() || !secondPrizeMultiplier.trim()}>
+          {savingPrizeRules ? "保存中…" : "保存新奖金规则版本"}
+        </button>
+      </form>
     </section>
 
     <section className="admin-dashboard-panel">
