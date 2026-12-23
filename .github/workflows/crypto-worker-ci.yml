@@ -27,6 +27,22 @@ jobs:
   worker-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: planb_test
+          POSTGRES_PASSWORD: planb_test
+          POSTGRES_DB: planb_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U planb_test -d planb_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PLANB_TEST_DATABASE_URL: postgresql://planb_test:planb_test@localhost:5432/planb_test
     steps:
       - name: Runner diagnostics
         run: |
@@ -53,6 +69,9 @@ jobs:
 
       - name: Run API tests
         run: npm test -w @luckychain/plan-b-api
+
+      - name: Run PostgreSQL admin-auth persistence integration test
+        run: node --test apps/api/test/admin-auth-postgres.integration.test.mjs
 
       - name: Run Worker unit tests
         run: npm test -w @luckychain/plan-b-crypto-worker
