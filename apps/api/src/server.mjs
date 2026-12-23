@@ -200,6 +200,33 @@ async function verifyReleasedRecord(released) {
   return true;
 }
 async function syncCompletedDraws(state) {
+  if (postgresStore) {
+    // PostgreSQL's draw_rounds.current_release_version is the authority.
+    // Repair a stale JSON snapshot by reconciling the exact immutable version
+    // and reloading the same canonical application state before serving views.
+    for (const snapshot of [...state.draws]) {
+      let draw = state.draws.find(item => String(item.round) === String(snapshot.round));
+      if (!draw) continue;
+      const currentVersion = await postgresStore.getCurrentReleaseVersion(draw.round);
+      if (currentVersion === null) {
+        if (draw.status === "completed") {
+          throw new Error("Completed draw has no authoritative PostgreSQL release-version pointer");
+        }
+        continue;
+      }
+      if (draw.status !== "completed" || Number(draw.releaseVersion || 1) !== currentVersion) {
+        const released = await readReleased(draw.round, currentVersion);
+        if (!released) {
+          throw new Error("PostgreSQL release pointer references a missing immutable release record");
+        }
+        await postgresStore.reconcileRound(draw.round, currentVersion, released);
+        const refreshed = await load();
+        Object.assign(state, refreshed);
+      }
+    }
+    return false;
+  }
+
   let changed = false;
   const knownKeys = new Set(state.settlements.map(item => item.idempotencyKey));
   for (const draw of state.draws) {
