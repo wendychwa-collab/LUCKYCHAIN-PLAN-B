@@ -8,6 +8,7 @@ import { calculateCommitment, verifyOwnerSignature } from "../src/manifest.mjs";
 
 test("SoftHSM end-to-end release waits for signed time and writes verified result", { skip: process.env.RUN_SOFTHSM_INTEGRATION !== "1" }, async () => {
   const root = await mkdtemp(join(tmpdir(), "planb-softhsm-"));
+  const testClockPath = join(process.cwd(), "test", "test-clock.mjs");
   const tokenDir = join(root, "tokens");
   const confDir = join(root, "softhsm");
   const keysDir = join(root, "keys");
@@ -38,9 +39,17 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
     const drawPath = join(root, "draw.json");
     const manifestPath = join(queueDir, "10001.json");
     await writeFile(drawPath, JSON.stringify({ round: "10001", mainNumbers: [3, 8, 16, 22, 31, 45], specialNumber: 19 }));
-    const releaseAt = new Date(Date.now() + 3500).toISOString();
-    run(process.execPath, ["scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
-      env: { ...env, OWNER_TEST: "1" }
+    // Keep the production 21:00 Asia/Taipei rule intact while accelerating
+    // the integration test clock in child processes only.
+    const nextTaipeiDay = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const releaseDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit"
+    }).format(nextTaipeiDay);
+    const releaseAtDate = new Date(releaseDate + "T21:00:00+08:00");
+    assert.ok(releaseAtDate.getTime() > Date.now(), "test release must be in the future");
+    const releaseAt = releaseAtDate.toISOString();
+    run(process.execPath, ["--import", testClockPath, "scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
+      env: { ...env, OWNER_TEST: "1", PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 1000) }
     });
     const queuedManifest = JSON.parse(await readFile(manifestPath, "utf8"));
     assert.equal(Object.hasOwn(queuedManifest, "mainNumbers"), false);
@@ -53,9 +62,10 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
       OWNER_PUBLIC_KEY_FINGERPRINT: (await readFile(join(keysDir, "test-owner-public-fingerprint.txt"), "utf8")).trim(),
       QUEUE_DIR: queueDir,
       RELEASED_DIR: releasedDir,
-      POLL_INTERVAL_MS: "250"
+      POLL_INTERVAL_MS: "250",
+      PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 3500)
     };
-    const worker = spawn(process.execPath, ["src/worker.mjs"], {
+    const worker = spawn(process.execPath, ["--import", testClockPath, "src/worker.mjs"], {
       cwd: process.cwd(), env: workerEnv, stdio: "ignore"
     });
     try {
@@ -77,7 +87,7 @@ test("SoftHSM end-to-end release waits for signed time and writes verified resul
       // Simulate a crash after the release file was committed but before the
       // queue marker was renamed. A restarted Worker must recover idempotently.
       await rename(join(queueDir, "10001.json.released"), join(queueDir, "10001.json"));
-      const recoveryWorker = spawn(process.execPath, ["src/worker.mjs"], {
+      const recoveryWorker = spawn(process.execPath, ["--import", testClockPath, "src/worker.mjs"], {
         cwd: process.cwd(), env: workerEnv, stdio: "ignore"
       });
       try {
