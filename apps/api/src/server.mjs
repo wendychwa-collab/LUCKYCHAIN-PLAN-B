@@ -633,7 +633,10 @@ server.listen(port, "0.0.0.0", async () => {
       for (const file of (await readdir(releasedDir)).filter(name => /^\\d{1,32}\\.json$/.test(name))) {
         const record = JSON.parse(await readFile(join(releasedDir, file), "utf8"));
         await verifyReleasedRecord(record);
-        await postgresStore.saveReleaseRecord(String(record.round), 1, record);
+        await postgresStore.withAdvisoryLock(async () => {
+          await postgresStore.saveReleaseRecord(String(record.round), 1, record);
+          await postgresStore.reconcileRound(String(record.round), 1, record);
+        });
       }
       await postgresStore.saveState(await postgresStore.loadState());
     } catch (error) {
@@ -645,9 +648,11 @@ server.listen(port, "0.0.0.0", async () => {
     const state = await load();
     await syncCompletedDraws(state);
   }).catch(error => console.error("PLAN B scheduled draw reconciliation failed:", error?.message || "unknown"));
-  void syncReleasedDraws();
-  drawSyncTimer = setInterval(syncReleasedDraws, 5000);
-  drawSyncTimer.unref?.();
+  if (!postgresStore) {
+    void syncReleasedDraws();
+    drawSyncTimer = setInterval(syncReleasedDraws, 5000);
+    drawSyncTimer.unref?.();
+  }
   if (process.env.START_CRYPTO_WORKER === "true") {
     cryptoWorkerStatus = "starting";
     const workerPath = resolve(repoRoot, "apps/crypto-worker/src/worker.mjs");
