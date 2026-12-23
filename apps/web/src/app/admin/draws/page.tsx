@@ -110,7 +110,7 @@ export default function AdminDrawsPage() {
     let rawContentKey: Uint8Array | null = null;
     try {
       const round = manualRound.trim();
-      if (!/^\d{1,32}$/.test(round) || BigInt(round) <= 0n) throw new Error("請輸入有效的正整數期號。");
+      if (!/^\d{1,32}$/.test(round) || BigInt(round) <= BigInt(0)) throw new Error("請輸入有效的正整數期號。");
       if (!manualDate) throw new Error("請選擇開獎日期。");
       const mainNumbers = manualMainNumbers.map(value => Number(value));
       const specialNumber = Number(manualSpecialNumber);
@@ -147,8 +147,9 @@ export default function AdminDrawsPage() {
       }
       const pemBody = keyData.publicKeyPem.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s/g, "");
       const publicKeyBytes = Uint8Array.from(atob(pemBody), character => character.charCodeAt(0));
+      const publicKeyBuffer = new Uint8Array(publicKeyBytes).buffer;
       const rsaPublicKey = await crypto.subtle.importKey(
-        "spki", publicKeyBytes, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]
+        "spki", publicKeyBuffer, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]
       );
 
       rawContentKey = crypto.getRandomValues(new Uint8Array(32));
