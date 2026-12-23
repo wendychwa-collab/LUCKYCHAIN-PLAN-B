@@ -298,7 +298,7 @@ export async function createPostgresStore({
         ]
       );
       const versionCheck = await client.query(
-        `SELECT manifest_digest,main_numbers,special_number,released_at
+        `SELECT manifest_digest,main_numbers,special_number,released_at,supersedes_version
          FROM draw_release_versions WHERE round_id = $1 AND version = $2`,
         [String(round), Number(version)]
       );
@@ -306,7 +306,9 @@ export async function createPostgresStore({
       if (!storedVersion || storedVersion.manifest_digest !== String(record.commitment) ||
           JSON.stringify(storedVersion.main_numbers.map(Number)) !== JSON.stringify(record.mainNumbers) ||
           Number(storedVersion.special_number) !== Number(record.specialNumber) ||
-          new Date(storedVersion.released_at).toISOString() !== new Date(record.releasedAt).toISOString()) {
+          new Date(storedVersion.released_at).toISOString() !== new Date(record.releasedAt).toISOString() ||
+          (storedVersion.supersedes_version == null ? null : Number(storedVersion.supersedes_version)) !==
+            (Number(version) > 1 ? Number(version) - 1 : null)) {
         throw new Error("A conflicting immutable draw release version already exists");
       }
       await client.query(
