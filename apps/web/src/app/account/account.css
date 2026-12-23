@@ -136,3 +136,15 @@
  .wallet-purchase-identifiers p{grid-template-columns:82px minmax(0,1fr);gap:6px}
  .wallet-purchase-identifiers code{font-size:9px}
 }
+
+
+.wallet-purchase-selection p span{display:inline-flex;flex-wrap:wrap;gap:7px}
+.wallet-purchase-selection p span em{font-style:normal;padding:3px 7px;border:1px solid rgba(255,255,255,.12);border-radius:999px}
+.wallet-purchase-selection em.wallet-hit-number,.wallet-purchase-selection p span em.wallet-hit-number{color:#9de0a7;border-color:rgba(91,190,111,.75);background:rgba(40,125,58,.2);font-weight:800}
+.wallet-draw-check{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding:11px 12px;border:1px solid rgba(208,173,104,.18);font-size:11px}
+.wallet-draw-check>span{color:#aab3a8}
+.wallet-draw-check strong{font-size:12px}
+.wallet-draw-check .is-pending{color:#d7bd80}
+.wallet-draw-check .is-no-prize{color:#c5c9c4}
+.wallet-draw-check .is-prize{color:#9de0a7}
+.wallet-official-result{margin:10px 0 0;color:#aab3a8;font-size:10px;line-height:1.8}
