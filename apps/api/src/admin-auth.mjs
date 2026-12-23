@@ -7,7 +7,7 @@ const scryptAsync = promisify(scrypt);
 const COOKIE = "__Host-planb_admin_session";
 const SESSION_MS = 8 * 60 * 60 * 1000;
 const MFA_FRESH_MS = 15 * 60 * 1000;
-const ALLOWED_ROLES = new Set(["clue_editor", "clue_reviewer", "draw_operator", "special_custodian", "security_auditor"]);
+const ALLOWED_ROLES = new Set(["draw_operator", "special_custodian", "security_auditor"]);
 const stateFile = resolve(process.env.PLANB_ADMIN_AUTH_FILE || (process.env.PLANB_PERSISTENT_DIR ? `${process.env.PLANB_PERSISTENT_DIR}/admin-auth.json` : "./data/admin-auth.json"));
 let mutationQueue = Promise.resolve();
 const loginAttempts = new Map();
@@ -527,9 +527,9 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     if (!found.admin.roles.includes("owner") && !found.admin.roles.includes("system_admin")) { message(res, send, 403, "此帳號沒有系統總覽權限。"); return true; }
     return response(res, send, 200, {
       generatedAt: new Date().toISOString(), database: "staging-json-auth-store",
-      metrics: { totalRounds: null, publishedRounds: null, totalClues: null, totalClueVersions: null, clueWorkflowEvents: null, activeAdmins: state.admins.filter(x => x.active).length, activeSessions: state.sessions.filter(x => x.expiresAt > Date.now()).length, auditEvents: state.audit.length, fallbackRuns: null },
+      metrics: { activeAdmins: state.admins.filter(x => x.active).length, activeSessions: state.sessions.filter(x => x.expiresAt > Date.now()).length, auditEvents: state.audit.length, fallbackRuns: null },
       availability: { adminAuth: true, mfa: true, roleManagement: true },
-      note: "管理員身份、MFA、角色及審計已連接測試儲存。獎期、線索及其他營運資料表尚未接入此管理 API。"
+      note: "管理員身份、MFA、角色、審計與 SoftHSM 開獎管理 API 已連接測試服務。"
     });
   }
 
