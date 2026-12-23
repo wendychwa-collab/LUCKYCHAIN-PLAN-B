@@ -72,16 +72,25 @@ try {
     const cipher = createCipheriv("aes-256-gcm", key, iv);
     const ciphertext = Buffer.concat([cipher.update(archive), cipher.final()]);
     const authTag = cipher.getAuthTag();
-    await store.pool.query(
+    const archiveSha256 = createHash("sha256").update(archive).digest("hex");
+    const saved = await store.pool.query(
       `INSERT INTO softhsm_backup(singleton,ciphertext,iv,auth_tag,key_fingerprint,archive_sha256)
        VALUES (TRUE,$1,$2,$3,$4,$5)
-       ON CONFLICT (singleton) DO UPDATE SET
-         ciphertext = EXCLUDED.ciphertext, iv = EXCLUDED.iv, auth_tag = EXCLUDED.auth_tag,
-         key_fingerprint = EXCLUDED.key_fingerprint, archive_sha256 = EXCLUDED.archive_sha256,
-         updated_at = now()`,
-      [ciphertext, iv, authTag, keyFingerprint, createHash("sha256").update(archive).digest("hex")]
+       ON CONFLICT (singleton) DO NOTHING
+       RETURNING singleton`,
+      [ciphertext, iv, authTag, keyFingerprint, archiveSha256]
     );
-    process.stdout.write("BACKUP_SAVED=1\\n");
+    if (!saved.rowCount) {
+      const existing = await store.pool.query(
+        "SELECT archive_sha256 FROM softhsm_backup WHERE singleton = TRUE"
+      );
+      if (existing.rows[0]?.archive_sha256 !== archiveSha256) {
+        throw new Error("An existing SoftHSM backup is protected; refusing to overwrite it. Use a separately reviewed versioned-backup procedure.");
+      }
+      process.stdout.write("BACKUP_ALREADY_CURRENT=1\\n");
+    } else {
+      process.stdout.write("BACKUP_SAVED=1\\n");
+    }
   } else {
     throw new Error("Usage: softhsm-backup.mjs restore|save [data-directory]");
   }
