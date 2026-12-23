@@ -5,7 +5,11 @@ services:
   - type: web
     name: luckychain-plan-b-api-staging
     runtime: docker
-    plan: free
+    plan: starter
+    disk:
+      name: planb-admin-state
+      mountPath: /var/data
+      sizeGB: 1
     region: singapore
     dockerfilePath: ./Dockerfile.planb
     dockerContext: .
