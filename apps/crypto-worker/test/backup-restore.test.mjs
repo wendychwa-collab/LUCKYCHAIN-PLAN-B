@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { restoreArchiveSafely, validateArchive, validateArchiveEntries } from "../../api/src/backup-archive.mjs";
-import { createFileManifest, verifyArchiveManifest } from "../../api/src/backup-file-manifest.mjs";
+import { canonicalJson, createFileManifest, verifyArchiveManifest } from "../../api/src/backup-file-manifest.mjs";
 
 function runTar(args, input = null, collectStdout = false) {
   return new Promise((resolvePromise, reject) => {
@@ -134,4 +134,10 @@ test("file manifest verifies count, relative paths, sizes and SHA-256", async t 
   await assert.rejects(() => verifyArchiveManifest(archive, tampered), /manifest mismatch/i);
   const wrongCount = { ...manifest, fileCount: manifest.fileCount + 1 };
   await assert.rejects(() => verifyArchiveManifest(archive, wrongCount), /count does not match/i);
+});
+
+test("manifest canonical JSON is stable when PostgreSQL JSONB changes object key order", () => {
+  const first = { version: 1, fileCount: 1, files: [{ path: "keys/key", size: 3, sha256: "abc" }] };
+  const reordered = { files: [{ sha256: "abc", size: 3, path: "keys/key" }], fileCount: 1, version: 1 };
+  assert.equal(canonicalJson(first), canonicalJson(reordered));
 });
