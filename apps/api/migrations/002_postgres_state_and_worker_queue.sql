@@ -45,4 +45,26 @@ CREATE TABLE IF NOT EXISTS planb_audit_log (
 );
 CREATE INDEX IF NOT EXISTS planb_audit_log_created_at ON planb_audit_log(created_at DESC);
 
+CREATE OR REPLACE FUNCTION planb_reject_manifest_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $manifest$
+BEGIN
+  IF NEW.manifest IS DISTINCT FROM OLD.manifest THEN
+    RAISE EXCEPTION 'Queued draw manifest is immutable';
+  END IF;
+  RETURN NEW;
+END;
+$manifest$;
+
+DROP TRIGGER IF EXISTS draw_manifest_queue_manifest_immutable ON draw_manifest_queue;
+CREATE TRIGGER draw_manifest_queue_manifest_immutable
+BEFORE UPDATE OF manifest ON draw_manifest_queue
+FOR EACH ROW EXECUTE FUNCTION planb_reject_manifest_mutation();
+
+DROP TRIGGER IF EXISTS draw_release_records_immutable ON draw_release_records;
+CREATE TRIGGER draw_release_records_immutable
+BEFORE UPDATE OR DELETE ON draw_release_records
+FOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();
+
 COMMIT;
