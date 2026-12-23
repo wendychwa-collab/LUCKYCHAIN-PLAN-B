@@ -768,12 +768,18 @@ server.listen(port, "0.0.0.0", async () => {
       const restored = await postgresStore.restoreQueuedFiles(queueDir);
       console.log("Imported " + imported + " legacy queue manifest(s); restored " + restored + " durable queued manifest(s).");
       await mkdir(releasedDir, { recursive: true, mode: 0o700 });
-      for (const file of (await readdir(releasedDir)).filter(name => /^\d{1,32}\.json$/.test(name))) {
+      for (const file of (await readdir(releasedDir)).filter(name => /^\d{1,32}(?:\.v[2-9]\d*)?\.json$/.test(name))) {
         const record = JSON.parse(await readFile(join(releasedDir, file), "utf8"));
+        const round = String(record.round || "");
+        const version = Number(record.releaseVersion || 1);
+        const expectedFile = version > 1 ? round + ".v" + version + ".json" : round + ".json";
+        if (!/^\d{1,32}$/.test(round) || !Number.isInteger(version) || version < 1 || file !== expectedFile) {
+          throw new Error("Released draw filename and version metadata do not match");
+        }
         await verifyReleasedRecord(record);
         await postgresStore.withAdvisoryLock(async () => {
-          await postgresStore.saveReleaseRecord(String(record.round), 1, record);
-          await postgresStore.reconcileRound(String(record.round), 1, record);
+          await postgresStore.saveReleaseRecord(round, version, record);
+          await postgresStore.reconcileRound(round, version, record);
         });
       }
       await postgresStore.saveState(await postgresStore.loadState());
