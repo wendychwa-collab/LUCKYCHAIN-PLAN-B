@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { restoreArchiveSafely, validateArchive, validateArchiveEntries } from "../../api/src/backup-archive.mjs";
-import { canonicalJson, createFileManifest, verifyArchiveManifest } from "../../api/src/backup-file-manifest.mjs";
+import { assertBackupKeyFingerprint, canonicalJson, createFileManifest, verifyArchiveManifest } from "../../api/src/backup-file-manifest.mjs";
 
 function runTar(args, input = null, collectStdout = false) {
   return new Promise((resolvePromise, reject) => {
@@ -147,4 +147,11 @@ test("manifest canonical JSON is stable when PostgreSQL JSONB changes object key
   const first = { version: 1, fileCount: 1, files: [{ path: "keys/key", size: 3, sha256: "abc" }] };
   const reordered = { files: [{ sha256: "abc", size: 3, path: "keys/key" }], fileCount: 1, version: 1 };
   assert.equal(canonicalJson(first), canonicalJson(reordered));
+});
+
+test("backup key fingerprint matches only the configured key", () => {
+  const key = randomBytes(32);
+  const fingerprint = createHash("sha256").update(key).digest("hex");
+  assert.equal(assertBackupKeyFingerprint(key, fingerprint), fingerprint);
+  assert.throws(() => assertBackupKeyFingerprint(randomBytes(32), fingerprint), /fingerprint does not match/i);
 });
