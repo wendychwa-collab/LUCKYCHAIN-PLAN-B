@@ -19,7 +19,7 @@ type WalletSummary = {
   wallet: string;
   chainId: number;
   currency: "tBNB";
-  balanceWei: string;
+  balanceWei: string | null;
   balance: string | null;
   balanceAvailable: boolean;
   purchaseCount: number;
