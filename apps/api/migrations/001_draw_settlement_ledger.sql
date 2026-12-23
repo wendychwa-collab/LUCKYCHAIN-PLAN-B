@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS prize_ledger_entries (
   ticket_id TEXT NOT NULL REFERENCES draw_tickets(ticket_id),
   reconciliation_id UUID NOT NULL REFERENCES ticket_reconciliations(id),
   entry_type TEXT NOT NULL CHECK (entry_type IN ('PRIZE_CREDIT','REVERSAL','ADJUSTMENT')),
-  amount_minor BIGINT NOT NULL,
+  amount_atomic NUMERIC(78,0) NOT NULL,
   currency_code TEXT NOT NULL,
   idempotency_key TEXT NOT NULL UNIQUE,
   reverses_entry_id UUID REFERENCES prize_ledger_entries(id),
