@@ -311,7 +311,7 @@ async function verifyTestnetPayment(input) {
   if (latestBlock < receiptBlock || latestBlock - receiptBlock < 1n) {
     throw Object.assign(new Error("Payment needs at least one block confirmation"), { statusCode: 409 });
   }
-  return { txHash, wallet, paymentAddress: config.paymentAddress, chainId: TESTNET_CHAIN_ID, amountWei: TICKET_PRICE_WEI.toString(), blockNumber: receiptBlock.toString() };
+  return { txHash, wallet, paymentAddress: config.paymentAddress, chainId: TESTNET_CHAIN_ID, currency: "tBNB", amountWei: TICKET_PRICE_WEI.toString(), blockNumber: receiptBlock.toString() };
 }
 
 async function enqueueManifest(manifest) {
@@ -467,6 +467,30 @@ const server = createServer(async (req, res) => {
       });
     }
 
+    if (url.pathname === "/api/v1/admin/prize-rules" && req.method === "GET") {
+      const origin = String(req.headers.origin || "");
+      if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
+      const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!access.ok) return send(res, access.status, { message: access.message });
+      if (!postgresStore) return send(res, 503, { message: "奖金规则需要持久化 PostgreSQL。" });
+      return send(res, 200, { current: await postgresStore.getActivePrizeRule(), latest: await postgresStore.getLatestPrizeRule() });
+    }
+    if (url.pathname === "/api/v1/admin/prize-rules" && req.method === "POST") {
+      const origin = String(req.headers.origin || "");
+      if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
+      const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!access.ok) return send(res, access.status, { message: access.message });
+      if (!postgresStore) return send(res, 503, { message: "奖金规则需要持久化 PostgreSQL。" });
+      const input = await body(req);
+      const saved = await postgresStore.createPrizeRuleVersion({
+        firstPrizeMultiplier: input.firstPrizeMultiplier,
+        secondPrizeMultiplier: input.secondPrizeMultiplier,
+        actorId: access.session?.userId || access.session?.username || "owner"
+      });
+      await recordAdminAudit(req, "draw.prize-rules.created", { version: saved.version, rulePayload: saved.rulePayload });
+      return send(res, 201, { message: "新的不可变奖金规则版本已生效；只影响之后购买的注单。", rule: saved });
+    }
+
     if (url.pathname === "/api/v1/admin/draws" && req.method === "GET") {
       const origin = String(req.headers.origin || "");
       if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
@@ -601,6 +625,10 @@ const server = createServer(async (req, res) => {
           .filter((draw) => draw.status === "scheduled")
           .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0];
         if (!assignedDraw) return send(res, 409, { error: "目前沒有可接受投注的已排定期數，請稍後再試。" });
+        const activePrizeRule = postgresStore ? await postgresStore.getActivePrizeRule() : null;
+        if (postgresStore && !activePrizeRule) {
+          return send(res, 503, { error: "尚未設定有效的一獎及二獎倍率；為避免投注後無法計算獎金，暫停接受新注單。" });
+        }
         const verified = await verifyTestnetPayment(input);
         const ticket = {
           ticketId: randomUUID(),
@@ -609,7 +637,8 @@ const server = createServer(async (req, res) => {
           mainNumbers: [...input.mainNumbers].sort((a, b) => a - b),
           specialNumber: input.specialNumber,
           payment: verified,
-          oddsSnapshot: { status: "payout-odds-not-configured", lockedAtPurchase: true },
+          oddsSnapshot: activePrizeRule?.rulePayload || { status: "payout-odds-not-configured", lockedAtPurchase: true },
+          prizeRuleVersion: activePrizeRule?.version ?? null,
           rulesVersion: "planb-draw-rules-v1",
           createdAt: new Date().toISOString(),
           status: "testnet-paid"
