@@ -195,7 +195,7 @@ async function syncCompletedDraws(state) {
   let changed = false;
   const knownKeys = new Set(state.settlements.map(item => item.idempotencyKey));
   for (const draw of state.draws) {
-    const released = await readReleased(draw.round);
+    const released = await readReleased(draw.round, draw.releaseVersion || 1);
     if (!released) continue;
     if (draw.status !== "completed") {
       draw.status = "completed";
@@ -223,17 +223,22 @@ async function syncCompletedDraws(state) {
   if (changed) await save(state);
   return changed;
 }
-async function readReleased(round) {
+async function readReleased(round, version = 1) {
   const normalizedRound = String(round || "");
-  if (!/^\d{1,32}$/.test(normalizedRound) || BigInt(normalizedRound) <= 0n) throw new Error("Release round identifier is invalid");
+  const releaseVersion = Number(version || 1);
+  if (!/^\d{1,32}$/.test(normalizedRound) || BigInt(normalizedRound) <= 0n ||
+      !Number.isInteger(releaseVersion) || releaseVersion < 1) throw new Error("Release round or version identifier is invalid");
+  const fileName = releaseVersion > 1
+    ? normalizedRound + ".v" + releaseVersion + ".json"
+    : normalizedRound + ".json";
   try {
-    const released = JSON.parse(await readFile(join(releasedDir, normalizedRound + ".json"), "utf8"));
+    const released = JSON.parse(await readFile(join(releasedDir, fileName), "utf8"));
     await verifyReleasedRecord(released);
     return released;
   } catch (error) {
     if (error?.code === "ENOENT") {
       if (postgresStore) {
-        const durableRelease = await postgresStore.getReleaseRecord(normalizedRound, 1);
+        const durableRelease = await postgresStore.getReleaseRecord(normalizedRound, releaseVersion);
         if (durableRelease) await verifyReleasedRecord(durableRelease);
         return durableRelease;
       }
@@ -387,7 +392,7 @@ const server = createServer(async (req, res) => {
       });
       const draws = [];
       for (const item of state.draws) {
-        const released = item.status === "completed" ? await readReleased(item.round) : null;
+        const released = item.status === "completed" ? await readReleased(item.round, item.releaseVersion || 1) : null;
         draws.push({
           round: item.round, commitment: item.commitment, scheduledAt: item.scheduledAt,
           status: released ? "completed" : item.status, createdAt: item.createdAt,
@@ -574,7 +579,7 @@ const server = createServer(async (req, res) => {
       });
       const draws = [];
       for (const item of state.draws) {
-        const released = await readReleased(item.round);
+        const released = await readReleased(item.round, item.releaseVersion || 1);
         if (!released && item.status === "completed") throw new Error("Completed draw release record is missing");
         draws.push(released ? { ...item, brandName: state.settings.brandName, status: "completed", mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt } : { ...item, brandName: state.settings.brandName });
       }
@@ -593,7 +598,7 @@ const server = createServer(async (req, res) => {
       const nextScheduled = state.draws.filter((d) => d.status === "scheduled").sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0];
       const selected = completedToday || nextScheduled || null;
       if (selected?.status === "completed") {
-        const released = await readReleased(selected.round);
+        const released = await readReleased(selected.round, selected.releaseVersion || 1);
         return send(res, 200, released ? { ...selected, mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt } : null);
       }
       return send(res, 200, selected);
@@ -614,7 +619,7 @@ const server = createServer(async (req, res) => {
         const state = await load();
         const draw = state.draws.find((item) => item.round === round);
         if (!draw) return send(res, 404, { error: "找不到该期数" });
-        const released = await readReleased(round);
+        const released = await readReleased(round, draw.releaseVersion || 1);
         if (!released) return send(res, 409, { error: "Worker 尚未释放经过签名及 commitment 验证的开奖结果" });
         draw.status = "completed";
         draw.completedAt = released.releasedAt;
