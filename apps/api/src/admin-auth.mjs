@@ -280,6 +280,12 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
   }
 
   if (!path.startsWith("/api/v1/admin/")) return false;
+  // These routes are owned by server.mjs because they need the durable draw
+  // store and SoftHSM queue. Let them reach that router instead of the
+  // admin-auth catch-all 404; server.mjs performs the same origin and session checks.
+  if (path === "/api/v1/admin/draws" ||
+      path === "/api/v1/admin/prize-rules" ||
+      /^\/api\/v1\/admin\/draws\/\d{1,32}\/corrections$/.test(path)) return false;
   if (!originAllowed(req)) { message(res, send, 403, "跨來源管理請求已拒絕。"); return true; }
 
   if (method === "GET" && path === "/api/v1/admin/bootstrap/status") {
