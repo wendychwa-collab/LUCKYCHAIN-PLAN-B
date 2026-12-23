@@ -215,14 +215,14 @@ function factorList(state, adminId) {
     id, factor_kind: kind, label, verified_at: verifiedAt ? new Date(verifiedAt).toISOString() : null, created_at: new Date(createdAt).toISOString()
   }));
 }
-function ownerOnly(admin) { return admin.roles.includes("owner") && admin.id; }
+function ownerOnly(state, admin) {\n  // The canonical owner is the single immutable identity recorded at bootstrap.\n  // A role label alone must never grant root authority.\n  return Boolean(admin && state.ownerAdminId && admin.id === state.ownerAdminId && Array.isArray(admin.roles) && admin.roles.includes("owner"));\n}
 function freshMfa(session) { return Boolean(session?.mfaVerifiedAt && Date.now() - session.mfaVerifiedAt <= MFA_FRESH_MS); }
 
 export async function authorizeAdminSession(req, { owner = false, requireFreshMfa = true } = {}) {
   const state = await loadState();
   const found = findSession(state, req);
   if (!found) return { ok: false, status: 401, message: "請先完成管理員登入及 MFA 驗證。" };
-  if (owner && !ownerOnly(found.admin)) return { ok: false, status: 403, message: "此操作僅限唯一 Owner。" };
+  if (owner && !ownerOnly(state, found.admin)) return { ok: false, status: 403, message: "此操作僅限唯一 Owner。" };
   if (requireFreshMfa && !freshMfa(found.session)) return { ok: false, status: 403, message: "請重新完成 MFA 驗證後再操作。" };
   return { ok: true, admin: { id: found.admin.id, username: found.admin.username }, sessionId: found.session.id };
 }
@@ -365,7 +365,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     return await locked(async () => {
       const state = await loadState();
       const found = findSession(state, req);
-      if (!found || !ownerOnly(found.admin)) { message(res, send, found ? 403 : 401, "只有已完成 MFA 登入的 Owner 可以管理獎池資訊。"); return true; }
+      if (!found || !ownerOnly(state, found.admin)) { message(res, send, found ? 403 : 401, "只有已完成 MFA 登入的 Owner 可以管理獎池資訊。"); return true; }
       state.prizePool ||= { mode: "manual", walletAddress: "", snapshots: [] };
       if (method === "GET") {
         return response(res, send, 200, {
@@ -482,7 +482,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     const state = await loadState();
     const found = findSession(state, req);
     if (!found) { message(res, send, 401, "請先完成管理員登入及 MFA 驗證。"); return true; }
-    if (!ownerOnly(found.admin) && !found.admin.roles.includes("security_auditor")) {
+    if (!ownerOnly(state, found.admin) && !found.admin.roles.includes("security_auditor")) {
       message(res, send, 403, "此帳號沒有操作與安全紀錄查閱權限。"); return true;
     }
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
@@ -531,7 +531,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     const state = await loadState();
     const found = findSession(state, req);
     if (!found) { message(res, send, 401, "請先完成管理員登入及 MFA 驗證。"); return true; }
-    return response(res, send, 200, { isOwner: ownerOnly(found.admin) });
+    return response(res, send, 200, { isOwner: ownerOnly(state, found.admin) });
   }
 
   if (method === "GET" && path === "/api/v1/admin/overview") {
@@ -550,7 +550,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
   if (path === "/api/v1/admin/owner/status" && method === "GET") {
     const state = await loadState();
     const found = findSession(state, req);
-    if (!found || !ownerOnly(found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以查看 Owner 狀態。"); return true; }
+    if (!found || !ownerOnly(state, found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以查看 Owner 狀態。"); return true; }
     return response(res, send, 200, { ownerAdminId: state.ownerAdminId });
   }
 
@@ -564,7 +564,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
   if (path === "/api/v1/admin/users" && method === "GET") {
     const state = await loadState();
     const found = findSession(state, req);
-    if (!found || !ownerOnly(found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以管理管理員帳號。"); return true; }
+    if (!found || !ownerOnly(state, found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以管理管理員帳號。"); return true; }
     const administrators = state.admins.map(admin => ({
       id: admin.id, username: admin.username, display_name: admin.display_name, active: admin.active,
       must_change_password: admin.must_change_password, created_at: admin.created_at, roles: admin.roles,
@@ -579,7 +579,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     return await locked(async () => {
       const state = await loadState();
       const found = findSession(state, req);
-      if (!found || !ownerOnly(found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以建立管理員帳號。"); return true; }
+      if (!found || !ownerOnly(state, found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以建立管理員帳號。"); return true; }
       const username = String(input.username || "").trim().toLowerCase();
       const displayName = String(input.displayName || "").trim().slice(0, 120);
       const roles = Array.isArray(input.roles) ? [...new Set(input.roles.map(String))] : [];
@@ -602,7 +602,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     return await locked(async () => {
       const state = await loadState();
       const found = findSession(state, req);
-      if (!found || !ownerOnly(found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以調整角色。"); return true; }
+      if (!found || !ownerOnly(state, found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以調整角色。"); return true; }
       const target = state.admins.find(item => item.id === decodeURIComponent(roleMatch[1]));
       const roles = Array.isArray(input.roles) ? [...new Set(input.roles.map(String))] : [];
       if (!target || target.id === state.ownerAdminId || !roles.every(role => ALLOWED_ROLES.has(role))) { message(res, send, 400, "目標帳號或角色設定無效。"); return true; }
@@ -619,7 +619,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     return await locked(async () => {
       const state = await loadState();
       const found = findSession(state, req);
-      if (!found || !ownerOnly(found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以停用管理員。"); return true; }
+      if (!found || !ownerOnly(state, found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以停用管理員。"); return true; }
       const target = state.admins.find(item => item.id === decodeURIComponent(activeMatch[1]));
       if (!target || target.id === state.ownerAdminId || typeof input.active !== "boolean") { message(res, send, 400, "不能停用唯一 Owner，或請求資料無效。"); return true; }
       target.active = input.active;
@@ -635,7 +635,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     return await locked(async () => {
       const state = await loadState();
       const found = findSession(state, req);
-      if (!found || !ownerOnly(found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以撤銷 Session。"); return true; }
+      if (!found || !ownerOnly(state, found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以撤銷 Session。"); return true; }
       const targetId = decodeURIComponent(revokeMatch[1]);
       if (targetId === state.ownerAdminId) { message(res, send, 400, "為避免 Owner 鎖死自己，請使用安全登出或密碼重設流程。"); return true; }
       const before = state.sessions.length;
@@ -651,7 +651,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     return await locked(async () => {
       const state = await loadState();
       const found = findSession(state, req);
-      if (!found || !ownerOnly(found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以重設密碼。"); return true; }
+      if (!found || !ownerOnly(state, found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以重設密碼。"); return true; }
       const target = state.admins.find(item => item.id === decodeURIComponent(resetMatch[1]));
       if (!target || target.id === state.ownerAdminId) { message(res, send, 400, "不能透過一般管理員重設流程重設唯一 Owner。"); return true; }
       const temporaryPassword = newTemporaryPassword();
