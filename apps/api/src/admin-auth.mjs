@@ -491,12 +491,12 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     // Include API write-request records as well as login/MFA/admin-domain events.
     const apiAuditFile = resolve(process.env.AUDIT_LOG_FILE || "./data/audit.ndjson");
     try {
-      const lines = (await readFile(apiAuditFile, "utf8")).split(/\\r?\\n/).filter(Boolean);
+      const lines = (await readFile(apiAuditFile, "utf8")).split(/\r?\n/).filter(Boolean);
       for (const line of lines) {
         try {
           const item = JSON.parse(line);
           const pathName = String(item.path || "");
-          const eventSource = /\\/(auth|mfa|recovery)(\\/|$)/i.test(pathName) ? "security" : "admin";
+          const eventSource = /\/(auth|mfa|recovery)(\/|$)/i.test(pathName) ? "security" : "admin";
           normalized.push({
             id: String(item.requestId || randomUUID()), created_at: item.timestamp,
             actor_admin_id: null, actor_name: item.actor === "bearer-token" ? "API Token" : "Session / API",
