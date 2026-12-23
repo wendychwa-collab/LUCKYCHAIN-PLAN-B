@@ -68,3 +68,15 @@ BEFORE UPDATE OR DELETE ON draw_release_records
 FOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();
 
 COMMIT;
+
+-- Encrypted SoftHSM token backup for ephemeral free compute instances.
+CREATE TABLE IF NOT EXISTS softhsm_backup (
+  singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+  ciphertext BYTEA NOT NULL,
+  iv BYTEA NOT NULL,
+  auth_tag BYTEA NOT NULL,
+  key_fingerprint TEXT NOT NULL,
+  archive_sha256 TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
