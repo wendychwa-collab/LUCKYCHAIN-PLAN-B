@@ -133,6 +133,8 @@ test("ticket payment config is testnet-only and rejects BNB mainnet requests", a
   assert.equal(mainnetAttempt.status, 400);
   assert.match((await mainnetAttempt.json()).error, /Chain ID 97/);
 
+  const invalidSummaryWallet = await fetch(base + "/api/v1/testnet/wallet/summary?wallet=invalid");
+  assert.equal(invalidSummaryWallet.status, 400);
   const invalidWallet = await fetch(base + "/api/v1/testnet/tickets?wallet=invalid");
   assert.equal(invalidWallet.status, 400);
   const emptyHistory = await fetch(base + "/api/v1/testnet/tickets?wallet=0x2222222222222222222222222222222222222222");
