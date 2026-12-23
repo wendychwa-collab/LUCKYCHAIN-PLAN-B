@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAppKit } from "@reown/appkit/react";
 import { useAccount, useSendTransaction } from "wagmi";
 import Link from "next/link";
@@ -97,7 +97,7 @@ export default function PlayPage() {
     return () => { active = false; };
   }, [isConnected, connectedAddress]);
 
-  async function advanceTicketHistory() {
+  const advanceTicketHistory = useCallback(async () => {
     const loadedPages = Math.ceil(tickets.length / 6);
     if (ticketHistoryPage + 1 < loadedPages) {
       setTicketHistoryPage(page => page + 1);
@@ -119,13 +119,13 @@ export default function PlayPage() {
     } finally {
       setTicketHistoryLoading(false);
     }
-  }
+  }, [tickets.length, ticketHistoryPage, ticketHistoryCursor, ticketHistoryLoading, connectedAddress, ticketHistoryTotal]);
 
   useEffect(() => {
     if (!ticketHistoryAutoRotate || tickets.length <= 6 && !ticketHistoryCursor) return;
     const timer = window.setInterval(() => { void advanceTicketHistory(); }, 6000);
     return () => window.clearInterval(timer);
-  }, [ticketHistoryAutoRotate, tickets.length, ticketHistoryCursor, ticketHistoryPage, ticketHistoryLoading, connectedAddress]);
+  }, [ticketHistoryAutoRotate, tickets.length, ticketHistoryCursor, advanceTicketHistory]);
 
   function renderNumberBall(number: number, mode: "main" | "special") {
     const info = getNumberInfo(number, calendarDate);
