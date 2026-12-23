@@ -94,11 +94,17 @@ export default function AccountPage() {
 
         {isConnected && address && <>
           <section className="wallet-panel wallet-balance-panel">
-            <div className="wallet-panel-heading"><div><span className="wallet-kicker">TESTNET WALLET BALANCE</span><h2>充值與錢包餘額</h2></div><span className="network-chip network-ready"><i />BNB Testnet · 97</span></div>
+            <div className="wallet-panel-heading"><div><span className="wallet-kicker">ON-CHAIN WALLET BALANCE</span><h2>當前錢包餘額</h2></div><span className="network-chip network-ready"><i />BNB Testnet · 97</span></div>
             <div className="wallet-balance-main"><strong>{loading ? "讀取中…" : summary?.balanceAvailable && summary.balance ? summary.balance : "暫不可用"}</strong><span>tBNB</span></div>
-            <p className="wallet-intro">此數字直接讀取你連接錢包在 BNB 測試網的鏈上原生餘額，轉入 tBNB 後會隨鏈上確認更新；若 RPC 暫時不可用，餘額會顯示「暫不可用」。它不是平台內部儲值或可提領帳戶餘額。測試幣沒有真實價值。</p>
+            <p className="wallet-intro">這是你目前連接的外部錢包在 BNB 測試網上的鏈上餘額，與平台充值餘額完全分開。轉入或轉出 tBNB 後，會依鏈上狀態更新；測試幣沒有真實價值。</p>
             {!onBscTestnet && <button type="button" className="wallet-secondary-button" onClick={()=>void switchToBnbTestnet()} disabled={isSwitching}>{isSwitching ? "切換中…" : "切換至 BNB 測試網"}</button>}
             {error && <p className="wallet-error" role="alert">{error}</p>}
+          </section>
+
+          <section className="wallet-panel wallet-credit-panel">
+            <div className="wallet-panel-heading"><div><span className="wallet-kicker">PLATFORM RECHARGE BALANCE</span><h2>當前用戶充值餘額</h2></div><span className="network-chip">平台帳戶</span></div>
+            <div className="wallet-credit-main"><strong>尚未開通</strong><span>平台儲值</span></div>
+            <p className="wallet-intro">這是另一個獨立於鏈上錢包的客戶平台帳戶。充值入帳後，未使用的餘額會保留在平台帳戶，供日後購買時使用，不會要求客戶把剩餘款項提幣回外部錢包。目前平台充值帳本及入帳流程尚未接通，因此此處不會虛報餘額或顯示假數字。</p>
           </section>
 
           <section className="wallet-panel wallet-purchases-panel">
