@@ -14,14 +14,14 @@ CREATE TABLE IF NOT EXISTS draw_rounds (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE OR REPLACE FUNCTION planb_valid_number_set(values SMALLINT[], expected_count INTEGER)
+CREATE OR REPLACE FUNCTION planb_valid_number_set(input_numbers SMALLINT[], expected_count INTEGER)
 RETURNS BOOLEAN
 LANGUAGE SQL
 IMMUTABLE
 AS $
   SELECT COALESCE(
-    cardinality(values) = expected_count
-    AND (SELECT count(DISTINCT n) = expected_count AND min(n) >= 1 AND max(n) <= 49 FROM unnest(values) AS n),
+    cardinality(input_numbers) = expected_count
+    AND (SELECT count(DISTINCT number) = expected_count AND min(number) >= 1 AND max(number) <= 49 FROM unnest(input_numbers) AS item(number)),
     FALSE
   );
 $;
@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS draw_release_versions (
 CREATE UNIQUE INDEX IF NOT EXISTS draw_release_one_initial_version
   ON draw_release_versions(round_id) WHERE version = 1;
 
+DROP TRIGGER IF EXISTS draw_release_versions_immutable ON draw_release_versions;
 CREATE TRIGGER draw_release_versions_immutable\nBEFORE UPDATE OR DELETE ON draw_release_versions\nFOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();\n\nCREATE TABLE IF NOT EXISTS draw_audit_events (
   id UUID PRIMARY KEY,
   round_id TEXT NOT NULL REFERENCES draw_rounds(round_id),
@@ -122,7 +123,9 @@ CREATE TABLE IF NOT EXISTS prize_ledger_entries (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TRIGGER ticket_reconciliations_immutable\nBEFORE UPDATE OR DELETE ON ticket_reconciliations\nFOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();\n\nCREATE TRIGGER prize_ledger_entries_immutable\nBEFORE UPDATE OR DELETE ON prize_ledger_entries\nFOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();\n\nCREATE INDEX IF NOT EXISTS prize_ledger_ticket_history
+DROP TRIGGER IF EXISTS ticket_reconciliations_immutable ON ticket_reconciliations;
+CREATE TRIGGER ticket_reconciliations_immutable\nBEFORE UPDATE OR DELETE ON ticket_reconciliations\nFOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();\n\nDROP TRIGGER IF EXISTS prize_ledger_entries_immutable ON prize_ledger_entries;
+CREATE TRIGGER prize_ledger_entries_immutable\nBEFORE UPDATE OR DELETE ON prize_ledger_entries\nFOR EACH ROW EXECUTE FUNCTION planb_reject_immutable_mutation();\n\nCREATE INDEX IF NOT EXISTS prize_ledger_ticket_history
   ON prize_ledger_entries(ticket_id, created_at, id);
 
 CREATE TABLE IF NOT EXISTS draw_reconciliation_jobs (
