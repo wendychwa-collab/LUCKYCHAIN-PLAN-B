@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createSoftHsmBackupStore } from "../../api/src/postgres-backup-store.mjs";
-import { createFileManifest, verifyArchiveManifest } from "../../api/src/backup-file-manifest.mjs";
+import { canonicalJson, createFileManifest, verifyArchiveManifest } from "../../api/src/backup-file-manifest.mjs";
 import { assertSafeTree, restoreArchiveSafely, validateArchive } from "../../api/src/backup-archive.mjs";
 
 const mode = process.argv[2];
@@ -59,7 +59,7 @@ try {
     } else {
       const row = result.rows[0];
       if (row.key_fingerprint !== keyFingerprint) throw new Error("SoftHSM backup key fingerprint does not match the configured secret");
-      const manifestBytes = Buffer.from(JSON.stringify(row.file_manifest));
+      const manifestBytes = Buffer.from(canonicalJson(row.file_manifest));
       const decipher = createDecipheriv("aes-256-gcm", key, row.iv);
       decipher.setAAD(manifestBytes);
       decipher.setAuthTag(row.auth_tag);
@@ -79,7 +79,7 @@ try {
     const { archive, manifest } = await archiveToken();
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, iv);
-    cipher.setAAD(Buffer.from(JSON.stringify(manifest)));
+    cipher.setAAD(Buffer.from(canonicalJson(manifest)));
     const ciphertext = Buffer.concat([cipher.update(archive), cipher.final()]);
     const authTag = cipher.getAuthTag();
     const archiveSha256 = createHash("sha256").update(archive).digest("hex");
