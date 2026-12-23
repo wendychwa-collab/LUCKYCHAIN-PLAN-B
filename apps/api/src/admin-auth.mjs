@@ -477,7 +477,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     const securityPattern = /^(login|logout|password|mfa|session|owner|auth|recovery|security)\./i;
     const normalized = state.audit.map(item => {
       const eventType = String(item.action || "unknown");
-      const eventSource = securityPattern.test(eventType) ? "security" : "admin";
+      const eventSource = securityPattern.test(eventType) || /^admin\.(password|sessions)\./i.test(eventType) ? "security" : "admin";
       const detail = item.detail && typeof item.detail === "object" ? item.detail : {};
       const entityId = detail.targetAdminId || detail.adminId || detail.round || detail.requestId || "";
       const entityType = detail.targetAdminId || detail.adminId ? "admin" : detail.round ? "draw" : detail.requestId ? "api_request" : "system";
