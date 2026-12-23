@@ -113,6 +113,14 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
     assert.equal(res.status, 200);
     assert.equal(res.data.metrics.activeAdmins, 1);
 
+    req = makeRequest("/api/v1/admin/audit/events?limit=50&offset=0&source=all");
+    req.headers.cookie = authenticatedCookie;
+    res = makeResponse();
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({}));
+    assert.equal(res.status, 200);
+    assert.ok(res.data.events.some(event => event.event_type === "owner.initialized"));
+    assert.ok(res.data.events.some(event => event.event_type === "mfa.verified"));
+
     // Prize-pool modes are mutually exclusive and the wallet mode reads the configured BNB testnet address.
     req = makeRequest("/api/v1/admin/prize-pool", "GET", {}, authenticatedCookie);
     res = makeResponse();
