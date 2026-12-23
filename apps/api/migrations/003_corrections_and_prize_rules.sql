@@ -9,18 +9,25 @@ ALTER TABLE draw_manifest_queue
 CREATE INDEX IF NOT EXISTS draw_manifest_queue_pending
   ON draw_manifest_queue(status, queued_at);
 
-ALTER TABLE draw_release_versions
-  ADD CONSTRAINT draw_release_versions_supersedes_fk
-  FOREIGN KEY (round_id, supersedes_version)
-  REFERENCES draw_release_versions(round_id, version)
-  DEFERRABLE INITIALLY DEFERRED;
-
-ALTER TABLE draw_release_versions
-  ADD CONSTRAINT draw_release_versions_supersedes_sequence
-  CHECK (
-    (version = 1 AND supersedes_version IS NULL)
-    OR (version > 1 AND supersedes_version = version - 1)
-  );
+DO $constraints$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'draw_release_versions_supersedes_fk') THEN
+    ALTER TABLE draw_release_versions
+      ADD CONSTRAINT draw_release_versions_supersedes_fk
+      FOREIGN KEY (round_id, supersedes_version)
+      REFERENCES draw_release_versions(round_id, version)
+      DEFERRABLE INITIALLY DEFERRED;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'draw_release_versions_supersedes_sequence') THEN
+    ALTER TABLE draw_release_versions
+      ADD CONSTRAINT draw_release_versions_supersedes_sequence
+      CHECK (
+        (version = 1 AND supersedes_version IS NULL)
+        OR (version > 1 AND supersedes_version = version - 1)
+      );
+  END IF;
+END;
+$constraints$;
 
 CREATE TABLE IF NOT EXISTS prize_rule_versions (
   id UUID PRIMARY KEY,
