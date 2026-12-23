@@ -12,7 +12,7 @@ import type { Animal, ElementName, NumberInfo } from "./number-calendar";
 
 const PLAN_B_API = process.env.NEXT_PUBLIC_PLAN_B_API_URL || "http://localhost:4000";
 
-type ScheduledDraw = { round:string; mainNumbers:number[]; specialNumber:number; scheduledAt:string; status:string; releaseVersion?:number };
+type ScheduledDraw = { round:string; mainNumbers?:number[]; specialNumber?:number; scheduledAt:string; status:string; releaseVersion?:number };
 
 function beijingParts(now: Date) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -98,7 +98,7 @@ export default function HomePage() {
   const [prizePool, setPrizePool] = useState<{poolDate:string;mode?:"manual"|"wallet";walletAddress?:string;snapshot:null|{amount:string;currency_code:string;created_at:string;source_note:string};verifiedOnChain:boolean;message?:string}|null>(null);
   const [rolling, setRolling] = useState(false);
   const [scheduledDraw, setScheduledDraw] = useState<ScheduledDraw | null>(null);
-  const scheduledNumbers = useMemo(() => scheduledDraw ? [...scheduledDraw.mainNumbers, scheduledDraw.specialNumber] : undefined, [scheduledDraw]);
+  const scheduledNumbers = useMemo(() => scheduledDraw?.status === "completed" && scheduledDraw.mainNumbers?.length === 6 && Number.isInteger(scheduledDraw.specialNumber) ? [...scheduledDraw.mainNumbers, scheduledDraw.specialNumber as number] : undefined, [scheduledDraw]);
   const [specialShown, setSpecialShown] = useState(false);
   const [phase, setPhase] = useState("等待正式开奖服务触发");
   const [specialNumber, setSpecialNumber] = useState<number | null>(null);
