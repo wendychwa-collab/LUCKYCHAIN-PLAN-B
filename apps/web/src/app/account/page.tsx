@@ -188,6 +188,7 @@ export default function AccountPage() {
                         <strong className={!checked ? "is-pending" : prize === "未中奖" ? "is-no-prize" : "is-prize"}>{!checked ? "等待开奖 / 暂无法核对" : prize}</strong>
                       </div>
                       {officialDraw && <p className="wallet-official-result">官方第 {officialDraw.round} 期：{officialDraw.mainNumbers!.map(n=>String(n).padStart(2,"0")).join(" · ")}　特码 {String(officialDraw.specialNumber).padStart(2,"0")}</p>}
+                      {purchase.settlement?.payoutStatus === "pending-prize-amount-rule" && <p className="wallet-official-result">中奖结果已由服务器核对；奖金金额规则及入账尚未启用，当前未派发奖金。</p>}
                     </>;
                   })()}
                   <div className="wallet-purchase-identifiers">
