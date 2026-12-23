@@ -253,6 +253,17 @@ export async function createPostgresStore({
     await pool.query("INSERT INTO planb_audit_log(event) VALUES ($1::jsonb)", [JSON.stringify(event)]);
   }
 
+  async function importQueueFiles(queueDir) {
+    let files = [];
+    try { files = (await readdir(queueDir)).filter(name => /^\\d{1,32}\\.json$/.test(name)); }
+    catch (error) { if (error?.code !== "ENOENT") throw error; }
+    for (const file of files) {
+      const manifest = JSON.parse(await readFile(join(queueDir, file), "utf8"));
+      await saveQueuedManifest(String(manifest.round), manifest);
+    }
+    return files.length;
+  }
+
   async function restoreQueuedFiles(queueDir) {
     const rows = await listQueuedManifests();
     await mkdir(queueDir, { recursive: true, mode: 0o700 });
@@ -268,6 +279,9 @@ export async function createPostgresStore({
     return rows.length;
   }
 
+  const initialState = await loadState();
+  await saveState(initialState);
+
   return {
     pool,
     loadState,
@@ -278,6 +292,7 @@ export async function createPostgresStore({
     saveReleaseRecord,
     getReleaseRecord,
     appendAudit,
+    importQueueFiles,
     restoreQueuedFiles,
     close: () => pool.end()
   };
