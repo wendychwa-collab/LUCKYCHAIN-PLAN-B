@@ -161,14 +161,16 @@ export async function createPostgresStore({
         await client.query(
           `INSERT INTO ticket_reconciliations(
             id,ticket_id,round_id,release_id,release_version,rules_version,
-            matched_main_numbers,special_matched,prize_level,idempotency_key,reconciled_at
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+            matched_main_numbers,special_matched,prize_level,idempotency_key,prize_rule_version,reconciled_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
           ON CONFLICT (idempotency_key) DO NOTHING`,
           [
             settlement.id || randomUUID(), String(settlement.ticketId), String(settlement.round),
             release.rows[0].id, Number(settlement.drawVersion || 1), String(settlement.rulesVersion),
             settlement.matchedMainNumbers || [], Boolean(settlement.specialMatched),
-            String(settlement.prizeLevel || "NONE"), String(settlement.idempotencyKey), settlement.settledAt || new Date().toISOString()
+            String(settlement.prizeLevel || "NONE"), String(settlement.idempotencyKey),
+            Number.isInteger(settlement.prizeRuleVersion) ? settlement.prizeRuleVersion : null,
+            settlement.settledAt || new Date().toISOString()
           ]
         );
       }
@@ -463,13 +465,14 @@ export async function createPostgresStore({
         const inserted = await client.query(
           `INSERT INTO ticket_reconciliations(
             id,ticket_id,round_id,release_id,release_version,rules_version,
-            matched_main_numbers,special_matched,prize_level,idempotency_key,reconciled_at
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
+            matched_main_numbers,special_matched,prize_level,idempotency_key,prize_rule_version,reconciled_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now())
           ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
           [
             randomUUID(), result.ticketId, result.round, release.rows[0].id, result.drawVersion,
             result.rulesVersion, result.matchedMainNumbers, result.specialMatched,
-            result.prizeLevel, result.idempotencyKey
+            result.prizeLevel, result.idempotencyKey,
+            row.prize_rule_version == null ? null : Number(row.prize_rule_version)
           ]
         );
         const reconciliation = inserted.rowCount
