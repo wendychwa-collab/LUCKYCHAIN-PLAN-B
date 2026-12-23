@@ -83,14 +83,15 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
     assert.match(res.data.secret, /^[A-Z2-7]+$/);
 
     const factorId = res.data.factorId;
-    const code = totp(res.data.secret);
+    const factorSecret = res.data.secret;
+    const code = totp(factorSecret);
     req = makeRequest("/api/v1/admin/auth/mfa/verify", "POST", {}, cookie);
     res = makeResponse();
     await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ factorId, code }));
     assert.equal(res.status, 200);
     assert.equal(res.data.recoveryCodes.length, 10);
     const storedAfterEnroll = await readFile(join(dir, "auth.json"), "utf8");
-    assert.equal(storedAfterEnroll.includes(res.data.secret || "THIS_IS_NOT_A_SECRET"), false);
+    assert.equal(storedAfterEnroll.includes(factorSecret), false);
 
     req = makeRequest("/api/v1/admin/auth/login", "POST");
     res = makeResponse();
@@ -100,16 +101,7 @@ test("Owner bootstrap, forced password rotation, TOTP MFA and owner-only RBAC", 
     const loginCookie = res.headers["Set-Cookie"].split(";")[0];
     req = makeRequest("/api/v1/admin/auth/mfa/verify", "POST", {}, loginCookie);
     res = makeResponse();
-    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ factorId, code: totp(res.data?.secret || "", 1) }));
-    // The login challenge verifies against the enrolled secret without reissuing recovery codes.
-    assert.equal(res.status, 404);
-    req = makeRequest("/api/v1/admin/auth/mfa/enroll", "POST", {}, cookie);
-    res = makeResponse();
-    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ label: "Test phone" }));
-    const loginCode = totp(res.data.secret, 1);
-    req = makeRequest("/api/v1/admin/auth/mfa/verify", "POST", {}, loginCookie);
-    res = makeResponse();
-    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ factorId, code: loginCode }));
+    await handleAdminAuthRoute(req, res, new URL("http://localhost" + req.url), send, async () => ({ factorId, code: totp(factorSecret, 1) }));
     assert.equal(res.status, 200);
     assert.equal(res.data.recoveryCodes, undefined);
     const authenticatedCookie = loginCookie;
