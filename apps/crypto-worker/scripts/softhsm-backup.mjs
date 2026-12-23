@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createSoftHsmBackupStore } from "../../api/src/postgres-backup-store.mjs";
+import { createFileManifest, verifyArchiveManifest } from "../../api/src/backup-file-manifest.mjs";
 import { assertSafeTree, restoreArchiveSafely, validateArchive } from "../../api/src/backup-archive.mjs";
 
 const mode = process.argv[2];
@@ -43,13 +44,14 @@ async function archiveToken() {
   const archive = await runTar(["-czf", "-", "-C", dataDir, ...entries], null, true);
   if (!archive.length) throw new Error("SoftHSM and application-state archive is empty");
   await validateArchive(archive);
-  return archive;
+  const manifest = await createFileManifest(dataDir, entries);
+  return { archive, manifest };
 }
 
 try {
   if (mode === "restore") {
     const result = await store.pool.query(
-      "SELECT ciphertext,iv,auth_tag,key_fingerprint,archive_sha256 FROM softhsm_backup WHERE singleton = TRUE"
+      "SELECT ciphertext,iv,auth_tag,key_fingerprint,archive_sha256,file_manifest,manifest_version FROM softhsm_backup WHERE singleton = TRUE"
     );
     if (!result.rowCount) {
       process.stdout.write("RESTORED=0\\n");
@@ -62,23 +64,26 @@ try {
       if (createHash("sha256").update(archive).digest("hex") !== row.archive_sha256) {
         throw new Error("SoftHSM backup archive integrity check failed");
       }
+      if (row.manifest_version !== 1) throw new Error("Unsupported SoftHSM backup manifest version");
+      const verified = await verifyArchiveManifest(archive, row.file_manifest);
+      process.stdout.write("MANIFEST_FILES_VERIFIED=" + verified.fileCount + "\\n");
       await restoreArchiveSafely(archive, dataDir);
       process.stdout.write("RESTORED=1\\n");
     }
   } else if (mode === "save") {
     for (const path of ["tokens", "softhsm", "keys"]) await stat(resolve(dataDir, path));
-    const archive = await archiveToken();
+    const { archive, manifest } = await archiveToken();
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, iv);
     const ciphertext = Buffer.concat([cipher.update(archive), cipher.final()]);
     const authTag = cipher.getAuthTag();
     const archiveSha256 = createHash("sha256").update(archive).digest("hex");
     const saved = await store.pool.query(
-      `INSERT INTO softhsm_backup(singleton,ciphertext,iv,auth_tag,key_fingerprint,archive_sha256)
-       VALUES (TRUE,$1,$2,$3,$4,$5)
+      `INSERT INTO softhsm_backup(singleton,ciphertext,iv,auth_tag,key_fingerprint,archive_sha256,file_manifest,manifest_version)
+       VALUES (TRUE,$1,$2,$3,$4,$5,$6::jsonb,1)
        ON CONFLICT (singleton) DO NOTHING
        RETURNING singleton`,
-      [ciphertext, iv, authTag, keyFingerprint, archiveSha256]
+      [ciphertext, iv, authTag, keyFingerprint, archiveSha256, JSON.stringify(manifest)]
     );
     if (!saved.rowCount) {
       const existing = await store.pool.query(
@@ -90,6 +95,7 @@ try {
       process.stdout.write("BACKUP_ALREADY_CURRENT=1\\n");
     } else {
       process.stdout.write("BACKUP_SAVED=1\\n");
+      process.stdout.write("MANIFEST_FILES=" + manifest.fileCount + "\\n");
     }
   } else {
     throw new Error("Usage: softhsm-backup.mjs restore|save [data-directory]");
