@@ -46,6 +46,10 @@ ALTER TABLE draw_tickets
   ADD COLUMN IF NOT EXISTS prize_rule_version INTEGER
   REFERENCES prize_rule_versions(version);
 
+ALTER TABLE ticket_reconciliations
+  ADD COLUMN IF NOT EXISTS prize_rule_version INTEGER
+  REFERENCES prize_rule_versions(version);
+
 CREATE TABLE IF NOT EXISTS draw_correction_requests (
   id UUID PRIMARY KEY,
   round_id TEXT NOT NULL REFERENCES draw_rounds(round_id),
