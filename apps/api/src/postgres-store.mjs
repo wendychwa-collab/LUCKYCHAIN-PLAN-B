@@ -207,6 +207,14 @@ export async function createPostgresStore({
     try {
       await client.query("BEGIN");
       await client.query(
+        `INSERT INTO draw_rounds(round_id,scheduled_at,state,current_release_version)
+         VALUES ($1,$2,'released',$3)
+         ON CONFLICT (round_id) DO UPDATE SET state = 'released',
+           current_release_version = GREATEST(COALESCE(draw_rounds.current_release_version,1),EXCLUDED.current_release_version),
+           updated_at = now()`,
+        [String(round), record.scheduledAt, Number(version)]
+      );
+      await client.query(
         `INSERT INTO draw_release_versions(
           id,round_id,version,manifest_digest,owner_signature_fingerprint,
           main_numbers,special_number,released_at
