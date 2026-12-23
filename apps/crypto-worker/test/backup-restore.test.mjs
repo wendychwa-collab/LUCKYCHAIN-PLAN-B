@@ -1,3 +1,4 @@
+// Isolated synthetic backup tests: no production token, user data or live secrets are used.
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
