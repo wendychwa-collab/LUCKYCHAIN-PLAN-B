@@ -624,8 +624,15 @@ server.listen(port, "0.0.0.0", async () => {
   console.log(`PLAN B API listening on :${port}`);
   if (postgresStore) {
     try {
+      const imported = await postgresStore.importQueueFiles(queueDir);
       const restored = await postgresStore.restoreQueuedFiles(queueDir);
-      console.log("Restored " + restored + " queued draw manifest(s) from PostgreSQL.");
+      console.log("Imported " + imported + " legacy queue manifest(s); restored " + restored + " durable queued manifest(s).");
+      await mkdir(releasedDir, { recursive: true, mode: 0o700 });
+      for (const file of (await readdir(releasedDir)).filter(name => /^\\d{1,32}\\.json$/.test(name))) {
+        const record = JSON.parse(await readFile(join(releasedDir, file), "utf8"));
+        await verifyReleasedRecord(record);
+        await postgresStore.saveReleaseRecord(String(record.round), 1, record);
+      }
     } catch (error) {
       console.error("Unable to restore durable draw queue:", error?.message || "unknown");
       cryptoWorkerStatus = "error";
