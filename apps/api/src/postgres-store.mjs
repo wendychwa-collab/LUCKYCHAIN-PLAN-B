@@ -337,6 +337,14 @@ export async function createPostgresStore({
       if (recordCheck.rows[0]?.same_record !== true) {
         throw new Error("A conflicting immutable released draw record already exists");
       }
+      const queuedManifest = await client.query(
+        "SELECT manifest = $3::jsonb AS same_manifest FROM draw_manifest_queue WHERE round_id = $1 AND release_version = $2",
+        [String(round), Number(version), JSON.stringify(record.signedManifest || {})]
+      );
+      if ((Number(version) > 1 && !queuedManifest.rowCount) ||
+          (queuedManifest.rowCount && queuedManifest.rows[0].same_manifest !== true)) {
+        throw new Error("Released manifest does not match the immutable queued manifest");
+      }
       await client.query(
         "UPDATE draw_manifest_queue SET status = 'released', released_at = $3 WHERE round_id = $1 AND release_version = $2",
         [String(round), Number(version), record.releasedAt]
