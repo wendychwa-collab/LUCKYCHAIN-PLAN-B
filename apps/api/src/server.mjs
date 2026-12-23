@@ -768,7 +768,7 @@ server.listen(port, "0.0.0.0", async () => {
       const restored = await postgresStore.restoreQueuedFiles(queueDir);
       console.log("Imported " + imported + " legacy queue manifest(s); restored " + restored + " durable queued manifest(s).");
       await mkdir(releasedDir, { recursive: true, mode: 0o700 });
-      for (const file of (await readdir(releasedDir)).filter(name => /^\d{1,32}(?:\.v[2-9]\d*)?\.json$/.test(name))) {
+      for (const file of (await readdir(releasedDir)).filter(name => /^\d{1,32}(?:\.v(?:[2-9]|[1-9]\d+))?\.json$/.test(name))) {
         const record = JSON.parse(await readFile(join(releasedDir, file), "utf8"));
         const round = String(record.round || "");
         const version = Number(record.releaseVersion || 1);
