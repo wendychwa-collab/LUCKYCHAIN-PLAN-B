@@ -162,3 +162,27 @@
 @media(min-width:761px){
  .play-layout>.ticket-panel{height:auto!important;min-height:0!important}
 }
+
+.ticket-history-page-meta {
+  margin: 8px 0 12px;
+  color: rgba(245, 225, 190, .72);
+  font-size: 12px;
+}
+.ticket-history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ticket-history-controls button {
+  border: 1px solid rgba(210, 176, 117, .42);
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: inherit;
+  background: rgba(255, 255, 255, .045);
+  cursor: pointer;
+}
+.ticket-history-controls button:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
