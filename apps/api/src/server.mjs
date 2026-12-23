@@ -614,6 +614,12 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/verify") {
       const input = await body(req);
+      // Reject unsupported networks before checking draw availability or transaction state.
+      // A BNB mainnet request is always a client validation error (400), even when no
+      // scheduled testnet round is currently accepting tickets.
+      if (Number(input.chainId) !== TESTNET_CHAIN_ID) {
+        return send(res, 400, { error: "Only BNB Testnet (Chain ID 97) is accepted" });
+      }
       return await withMutationLock(async () => {
         const txHash = String(input.txHash || "").toLowerCase();
         const state = await load();
