@@ -370,6 +370,14 @@ export async function createPostgresStore({
     return row ? { version: Number(row.version), effectiveAt: row.effective_at, rulePayload: row.rule_payload } : null;
   }
 
+  async function getLatestPrizeRule() {
+    const result = await pool.query(
+      "SELECT version,effective_at,rule_payload FROM prize_rule_versions ORDER BY version DESC LIMIT 1"
+    );
+    const row = result.rows[0];
+    return row ? { version: Number(row.version), effectiveAt: row.effective_at, rulePayload: row.rule_payload } : null;
+  }
+
   async function createPrizeRuleVersion({ firstPrizeMultiplier, secondPrizeMultiplier, actorId }) {
     const first = String(firstPrizeMultiplier || "");
     const second = String(secondPrizeMultiplier || "");
@@ -596,6 +604,7 @@ export async function createPostgresStore({
     saveReleaseRecord,
     reconcileRound,
     getActivePrizeRule,
+    getLatestPrizeRule,
     createPrizeRuleVersion,
     getReleaseRecord,
     appendAudit,
