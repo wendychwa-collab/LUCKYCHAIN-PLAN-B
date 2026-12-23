@@ -380,6 +380,82 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { algorithm: "RSA-OAEP-256", keyType: "RSA-3072", publicKeyPem });
     }
 
+    const correctionMatch = url.pathname.match(/^\/api\/v1\/admin\/draws\/(\d{1,32})\/corrections$/);
+    if (correctionMatch && req.method === "POST") {
+      const origin = String(req.headers.origin || "");
+      if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
+      const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!access.ok) return send(res, access.status, { message: access.message });
+      if (!postgresStore) return send(res, 503, { message: "更正版本必須使用持久化 PostgreSQL；目前暫不接受更正。" });
+      const input = await body(req);
+      const manifest = input.manifest;
+      const reason = String(input.reason || "").trim();
+      const round = String(correctionMatch[1]);
+      if (reason.length < 8 || reason.length > 500) {
+        return send(res, 400, { message: "更正原因必須為 8–500 個字元。" });
+      }
+      if (!manifest || typeof manifest !== "object" || String(manifest.round) !== round) {
+        return send(res, 400, { message: "更正 manifest 的期號必須與指定期號一致。" });
+      }
+      try {
+        await verifyOwnerSignature(manifest, await ownerPublicKey(), process.env.OWNER_PUBLIC_KEY_FINGERPRINT);
+      } catch {
+        return send(res, 401, { message: "OWNER PGP 簽名驗證失敗。" });
+      }
+      const metadata = validateEncryptedManifest(manifest);
+      const releaseAt = Date.parse(metadata.releaseAt);
+      const timeParts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+      }).formatToParts(new Date(releaseAt));
+      const clock = Object.fromEntries(timeParts.map(part => [part.type, part.value]));
+      if (clock.hour !== "21" || clock.minute !== "00" || clock.second !== "00") {
+        return send(res, 400, { message: "更正版本也必須安排在台北時間 GMT+8 每日 21:00:00 釋出。" });
+      }
+      const version = Number(manifest.releaseVersion);
+      const supersedesVersion = Number(manifest.supersedesVersion);
+      if (!Number.isInteger(version) || version < 2 || !Number.isInteger(supersedesVersion) ||
+          supersedesVersion !== version - 1) {
+        return send(res, 400, { message: "更正版本必須明確標記 releaseVersion 與 supersedesVersion。" });
+      }
+      return await withMutationLock(async () => {
+        const state = await load();
+        const draw = state.draws.find(item => String(item.round) === round);
+        if (!draw || draw.status !== "completed") return send(res, 409, { message: "只有已正式釋出的期數才能提交更正。" });
+        const currentVersion = Number(draw.releaseVersion || 1);
+        if (currentVersion !== supersedesVersion || version !== currentVersion + 1) {
+          return send(res, 409, { message: "更正版本不是目前正式版本的下一版；請重新載入期數狀態。" });
+        }
+        const currentRelease = await readReleased(round, currentVersion);
+        if (!currentRelease) return send(res, 409, { message: "找不到目前正式釋出的版本，拒絕建立更正。" });
+        const target = join(queueDir, round + ".v" + version + ".json");
+        const temp = target + ".tmp-" + process.pid + "-" + Date.now();
+        await mkdir(queueDir, { recursive: true, mode: 0o700 });
+        await writeFile(temp, JSON.stringify(manifest, null, 2), { flag: "wx", mode: 0o600 });
+        try {
+          const queued = await postgresStore.queueCorrection({
+            round, fromVersion: currentVersion, toVersion: version, reason, manifest,
+            actorId: access.session?.userId || access.session?.username || "owner"
+          });
+          try { await link(temp, target); }
+          catch (error) {
+            if (error?.code !== "EEXIST") throw error;
+            const existing = JSON.parse(await readFile(target, "utf8"));
+            if (existing.commitment?.value !== manifest.commitment?.value) throw error;
+          }
+          await recordAdminAudit(req, "draw.correction.queued", {
+            round, fromVersion: currentVersion, toVersion: version, reason,
+            commitment: manifest.commitment.value
+          });
+          return send(res, 202, { message: "更正版本已加入 SoftHSM 加密佇列；原始版本保留不變。", correction: queued });
+        } catch (error) {
+          await postgresStore.restoreQueuedFiles(queueDir).catch(() => {});
+          throw error;
+        } finally {
+          await unlink(temp).catch(() => {});
+        }
+      });
+    }
+
     if (url.pathname === "/api/v1/admin/draws" && req.method === "GET") {
       const origin = String(req.headers.origin || "");
       if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
@@ -395,7 +471,8 @@ const server = createServer(async (req, res) => {
         const released = item.status === "completed" ? await readReleased(item.round, item.releaseVersion || 1) : null;
         draws.push({
           round: item.round, commitment: item.commitment, scheduledAt: item.scheduledAt,
-          status: released ? "completed" : item.status, createdAt: item.createdAt,
+          status: released ? "completed" : item.status, releaseVersion: Number(item.releaseVersion || 1),
+          correctionPending: Boolean(item.correctionPending), createdAt: item.createdAt,
           ...(released ? { mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt } : {})
         });
       }
