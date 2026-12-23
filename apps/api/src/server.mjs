@@ -193,6 +193,39 @@ async function readReleased(round) {
     throw error;
   }
 }
+function paginateWalletTickets(allTickets, url) {
+  const rawLimit = Number(url.searchParams.get("limit") || 6);
+  if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 50) {
+    throw Object.assign(new Error("limit must be an integer between 1 and 50"), { statusCode: 400 });
+  }
+  const cursorText = url.searchParams.get("cursor");
+  let cursor = null;
+  if (cursorText) {
+    try {
+      cursor = JSON.parse(Buffer.from(cursorText, "base64url").toString("utf8"));
+      if (!cursor || typeof cursor.createdAt !== "string" || typeof cursor.ticketId !== "string" ||
+          !Number.isFinite(Date.parse(cursor.createdAt)) || !cursor.ticketId) throw new Error("invalid");
+    } catch {
+      throw Object.assign(new Error("The wallet history cursor is invalid"), { statusCode: 400 });
+    }
+  }
+  const ordered = [...allTickets].sort((a, b) =>
+    String(b.createdAt).localeCompare(String(a.createdAt)) ||
+    String(b.ticketId).localeCompare(String(a.ticketId))
+  );
+  const remaining = cursor ? ordered.filter(ticket =>
+    String(ticket.createdAt) < cursor.createdAt ||
+    (String(ticket.createdAt) === cursor.createdAt && String(ticket.ticketId) < cursor.ticketId)
+  ) : ordered;
+  const page = remaining.slice(0, rawLimit);
+  const hasMore = remaining.length > page.length;
+  const last = page.at(-1);
+  const nextCursor = hasMore && last
+    ? Buffer.from(JSON.stringify({ createdAt: last.createdAt, ticketId: last.ticketId })).toString("base64url")
+    : null;
+  return { items: page, totalCount: ordered.length, nextCursor, limit: rawLimit };
+}
+
 const TESTNET_CHAIN_ID = 97;
 const TICKET_PRICE_WEI = 100000000000000n;
 const EVM_ADDRESS = /^0x[a-fA-F0-9]{40}$/;
@@ -380,7 +413,8 @@ const server = createServer(async (req, res) => {
       const wallet = String(url.searchParams.get("wallet") || "").trim();
       if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });
       const state = await load();
-      const tickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());
+      const walletTickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());
+      const history = paginateWalletTickets(walletTickets, url);
       let balanceWei = null;
       try { balanceWei = await rpc("eth_getBalance", [wallet, "latest"]); } catch {}
       const wei = balanceWei === null ? null : BigInt(balanceWei || "0x0");
@@ -393,16 +427,19 @@ const server = createServer(async (req, res) => {
         balanceWei: wei === null ? null : wei.toString(),
         balance: wei === null ? null : whole.toString() + "." + fraction,
         balanceAvailable: wei !== null,
-        purchaseCount: tickets.length,
-        purchases: tickets
+        purchaseCount: history.totalCount,
+        purchases: history.items,
+        nextCursor: history.nextCursor,
+        pageSize: history.limit
       });
     }
     if (req.method === "GET" && url.pathname === "/api/v1/testnet/tickets") {
       const wallet = String(url.searchParams.get("wallet") || "").trim();
       if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });
       const state = await load();
-      const tickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());
-      return send(res, 200, { tickets });
+      const walletTickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());
+      const history = paginateWalletTickets(walletTickets, url);
+      return send(res, 200, { tickets: history.items, totalCount: history.totalCount, nextCursor: history.nextCursor, pageSize: history.limit });
     }
     if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/verify") {
       const input = await body(req);
