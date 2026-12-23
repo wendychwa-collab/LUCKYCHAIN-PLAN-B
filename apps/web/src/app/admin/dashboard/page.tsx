@@ -82,7 +82,7 @@ export default function AdminDashboardPage() {
       <section className="admin-dashboard-panel admin-quick-links">
         <div className="admin-dashboard-head"><div><span className="admin-card-kicker">OPERATIONS</span><h2>管理功能入口</h2></div></div>
         <div className="admin-quick-link-grid">
-          <Link href="/admin/prize-pool"><b>獎池資訊管理</b><span>輸入今日獎池金額、幣別及來源說明，保留歷次公布紀錄 ↗</span></Link>
+          {isVerifiedOwner && <Link href="/admin/prize-pool"><b>獎池資訊管理</b><span>輸入今日獎池金額、幣別及來源說明，保留歷次公布紀錄 ↗</span></Link>}
           {isVerifiedOwner && <Link href="/admin/owner"><b>Owner 最高權限</b><span>管理唯一 Owner 身份、緊急恢復與權限治理 ↗</span></Link>}
           {isVerifiedOwner && <Link href="/admin/draws"><b>手動輸入開獎號碼</b><span>Owner 專屬：提交 PGP 簽名加密檔，由 SoftHSM 按 GMT+8 21:00 解密並發布 ↗</span></Link>}
           <Link href="/admin/audit"><b>操作與安全紀錄</b><span>查閱登入、MFA、角色變更及操作審計 ↗</span></Link>
