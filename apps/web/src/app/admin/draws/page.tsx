@@ -130,6 +130,7 @@ export default function AdminDrawsPage() {
           <p>SHA-256 Commitment：{commitment ? commitment.slice(0, 24) + "…" : "尚未識別"}</p>
         </div>
         <p className="admin-dashboard-note">提交後 API 會先驗證 OWNER PGP 簽名、公鑰指紋、密文格式與期號唯一性。Worker 到達簽名檔內指定的台北時間 21:00，才呼叫 SoftHSM 解封內容金鑰、解密並驗證 6 個平码與 1 個特码。此模組只接受加密檔，不能直接輸入明文號碼。</p>
+        <p className="admin-dashboard-note">離線加密所需的當前 RSA 公鑰：<a href="/api/v1/draws/encryption-key" target="_blank" rel="noreferrer">取得开奖加密公鑰 JSON ↗</a>。OWNER PGP 私鑰必須與伺服器固定的公鑰指紋完全匹配，且必須留在離線電腦。</p>
         <button className="admin-action-button" type="submit" disabled={busy || !manifestText.trim()}>{busy ? "驗證並提交中…" : "驗證簽名並加入 SoftHSM 開獎佇列"}</button>
       </form>
     </section>
