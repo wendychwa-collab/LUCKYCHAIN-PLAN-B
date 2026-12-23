@@ -34,6 +34,7 @@ if (process.env.PLANB_REQUIRE_POSTGRES === "true" && !postgresStore) {
 let cryptoWorker;
 let cryptoWorkerStatus = "disabled";
 let drawSyncTimer;
+let storageReady = !postgresStore;
 let mutationQueue = Promise.resolve();
 
 function withMutationLock(task) {
@@ -347,6 +348,9 @@ const server = createServer(async (req, res) => {
   res.setHeader("x-request-id", requestId);
   auditWrite(req, res, requestId);
   try {
+    if (!storageReady && req.url !== "/health") {
+      return send(res, 503, { error: "Durable storage initialization is incomplete; requests are temporarily disabled" });
+    }
     const retryAfter = rateLimit(req);
     if (retryAfter !== null) {
       res.setHeader("retry-after", String(retryAfter));
@@ -413,12 +417,15 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/health") {
       const workerRequired = process.env.START_CRYPTO_WORKER === "true";
       const healthy = !workerRequired || cryptoWorkerStatus === "running";
-      return send(res, healthy ? 200 : 503, {
-        ok: healthy,
+      const ready = healthy && storageReady;
+      return send(res, ready ? 200 : 503, {
+        ok: ready,
         service: "luckychain-plan-b-api",
         mode: "signed-encrypted-draws",
         cryptoWorker: cryptoWorkerStatus,
-        version: "0.4.0"
+        storage: postgresStore ? "postgresql" : "json-ephemeral",
+        storageReady,
+        version: "0.5.0"
       });
     }
     if (req.method === "GET" && url.pathname === "/api/v1/testnet/payments/config") {
@@ -630,7 +637,7 @@ server.listen(port, "0.0.0.0", async () => {
       const restored = await postgresStore.restoreQueuedFiles(queueDir);
       console.log("Imported " + imported + " legacy queue manifest(s); restored " + restored + " durable queued manifest(s).");
       await mkdir(releasedDir, { recursive: true, mode: 0o700 });
-      for (const file of (await readdir(releasedDir)).filter(name => /^\\d{1,32}\\.json$/.test(name))) {
+      for (const file of (await readdir(releasedDir)).filter(name => /^\d{1,32}\.json$/.test(name))) {
         const record = JSON.parse(await readFile(join(releasedDir, file), "utf8"));
         await verifyReleasedRecord(record);
         await postgresStore.withAdvisoryLock(async () => {
@@ -639,11 +646,14 @@ server.listen(port, "0.0.0.0", async () => {
         });
       }
       await postgresStore.saveState(await postgresStore.loadState());
+      storageReady = true;
     } catch (error) {
       console.error("Unable to restore durable draw queue:", error?.message || "unknown");
       cryptoWorkerStatus = "error";
+      storageReady = false;
     }
   }
+  if (!storageReady) return;
   const syncReleasedDraws = () => withMutationLock(async () => {
     const state = await load();
     await syncCompletedDraws(state);
