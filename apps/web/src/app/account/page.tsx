@@ -189,6 +189,7 @@ export default function AccountPage() {
                       </div>
                       {officialDraw && <p className="wallet-official-result">官方第 {officialDraw.round} 期：{officialDraw.mainNumbers!.map(n=>String(n).padStart(2,"0")).join(" · ")}　特码 {String(officialDraw.specialNumber).padStart(2,"0")}</p>}
                       {purchase.settlement?.payoutStatus === "pending-prize-amount-rule" && <p className="wallet-official-result">中奖结果已由服务器核对；奖金金额规则及入账尚未启用，当前未派发奖金。</p>}
+                      {purchase.settlement?.payoutStatus === "credited-testnet-ledger" && <p className="wallet-official-result">测试网奖金已记入平台账本：{purchase.settlement.payoutAmountAtomic ?? "—"} 最小单位 {purchase.settlement.payoutCurrency ?? "tBNB"}。此记录不是链上转账或提现。</p>}
                     </>;
                   })()}
                   <div className="wallet-purchase-identifiers">
