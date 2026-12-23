@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { randomUUID, timingSafeEqual, createHash } from "node:crypto";
 import * as openpgp from "openpgp";
 import { PROJECT_ID, calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
-import { handleAdminAuthRoute } from "./admin-auth.mjs";
+import { handleAdminAuthRoute, authorizeAdminSession, recordAdminAudit } from "./admin-auth.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const port = Number(process.env.PORT || 4000);
@@ -305,6 +305,51 @@ const server = createServer(async (req, res) => {
     if (req.method === "OPTIONS") return send(res, 204, {});
     const url = new URL(req.url || "/", "http://localhost");
     if (await handleAdminAuthRoute(req, res, url, send, body)) return;
+
+    if (url.pathname === "/api/v1/admin/draws" && req.method === "GET") {
+      const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!access.ok) return send(res, access.status, { message: access.message });
+      const state = await withMutationLock(async () => {
+        const current = await load();
+        await syncCompletedDraws(current);
+        return current;
+      });
+      const draws = [];
+      for (const item of state.draws) {
+        const released = item.status === "completed" ? await readReleased(item.round) : null;
+        draws.push({
+          round: item.round, commitment: item.commitment, scheduledAt: item.scheduledAt,
+          status: released ? "completed" : item.status, createdAt: item.createdAt,
+          ...(released ? { mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt } : {})
+        });
+      }
+      return send(res, 200, { draws });
+    }
+
+    if (url.pathname === "/api/v1/admin/draws" && req.method === "POST") {
+      const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!access.ok) return send(res, access.status, { message: access.message });
+      const input = await body(req);
+      if (!input.manifest || typeof input.manifest !== "object") {
+        return send(res, 400, { message: "請上傳線下產生的 PGP 簽名加密 manifest JSON；後台不接收明文開獎號碼。" });
+      }
+      const releaseAt = Date.parse(input.manifest.releaseAt || "");
+      if (!Number.isFinite(releaseAt)) return send(res, 400, { message: "加密檔案缺少有效的 releaseAt 開獎時間。" });
+      const timeParts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+      }).formatToParts(new Date(releaseAt));
+      const clock = Object.fromEntries(timeParts.map(part => [part.type, part.value]));
+      if (clock.hour !== "21" || clock.minute !== "00" || clock.second !== "00") {
+        return send(res, 400, { message: "開獎時間必須是台北時間 GMT+8 每日 21:00:00；請重新產生並簽署加密檔案。" });
+      }
+      const draw = await withMutationLock(() => enqueueManifest(input.manifest));
+      await recordAdminAudit(req, "draw.manifest.queued", {
+        round: draw.round, scheduledAt: draw.scheduledAt, commitment: draw.commitment,
+        encryption: "RSA-OAEP-256+A256GCM", signature: "OpenPGP-detached"
+      });
+      return send(res, 201, { message: "已驗證 OWNER 簽名並加入 SoftHSM 定時解密佇列。", draw });
+    }
+
     if (req.method === "GET" && url.pathname === "/health") {
       const workerRequired = process.env.START_CRYPTO_WORKER === "true";
       const healthy = !workerRequired || cryptoWorkerStatus === "running";
@@ -430,8 +475,17 @@ const server = createServer(async (req, res) => {
         await syncCompletedDraws(current);
         return current;
       });
-      const next = state.draws.filter((d) => d.status === "scheduled").sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0] || null;
-      return send(res, 200, next);
+      const todayTaipei = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
+      const completedToday = state.draws
+        .filter(d => d.status === "completed" && new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date(d.scheduledAt)) === todayTaipei)
+        .sort((a, b) => Date.parse(b.scheduledAt) - Date.parse(a.scheduledAt))[0];
+      const nextScheduled = state.draws.filter((d) => d.status === "scheduled").sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0];
+      const selected = completedToday || nextScheduled || null;
+      if (selected?.status === "completed") {
+        const released = await readReleased(selected.round);
+        return send(res, 200, released ? { ...selected, mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt } : null);
+      }
+      return send(res, 200, selected);
     }
     if (req.method === "POST" && url.pathname === "/api/draws") {
       const authError = adminAuthError(req);
