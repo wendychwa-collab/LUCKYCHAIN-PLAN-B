@@ -14,6 +14,7 @@ test("generic state sync cannot promote an unapproved draw release candidate", {
   t.after(() => store.close());
 
   const round = "POINTER-" + randomUUID().replaceAll("-", "");
+  const scheduledRound = "SCHEDULED-" + randomUUID().replaceAll("-", "");
   const firstId = randomUUID();
   const candidateId = randomUUID();
   await store.pool.query(
@@ -39,8 +40,13 @@ test("generic state sync cannot promote an unapproved draw release candidate", {
     round, scheduledAt: new Date().toISOString(), status: "completed",
     releaseVersion: 2, mainNumbers: [1,2,3,4,5,8], specialNumber: 9
   });
+  state.draws.push({
+    round: scheduledRound, scheduledAt: new Date().toISOString(), status: "scheduled"
+  });
   await store.saveState(state);
 
   assert.equal(await store.getCurrentReleaseVersion(round), 1,
     "generic application-state persistence must not advance the authoritative release pointer");
+  assert.equal(await store.getCurrentReleaseVersion(scheduledRound), null,
+    "scheduled rounds must not claim release version 1 before a signed release exists");
 });
