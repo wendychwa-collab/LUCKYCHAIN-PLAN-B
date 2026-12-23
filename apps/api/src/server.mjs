@@ -409,7 +409,7 @@ const server = createServer(async (req, res) => {
       const history = paginateWalletTickets(walletTickets, url);
       const settlementByTicket = new Map(state.settlements
         .filter(item => walletTickets.some(ticket => ticket.ticketId === item.ticketId))
-        .sort((a, b) => String(b.settledAt).localeCompare(String(a.settledAt)))
+        .sort((a, b) => String(a.settledAt).localeCompare(String(b.settledAt)))
         .map(item => [item.ticketId, item]));
       let balanceWei = null;
       try { balanceWei = await rpc("eth_getBalance", [wallet, "latest"]); } catch {}
@@ -441,7 +441,7 @@ const server = createServer(async (req, res) => {
       const history = paginateWalletTickets(walletTickets, url);
       const settlementByTicket = new Map(state.settlements
         .filter(item => walletTickets.some(ticket => ticket.ticketId === item.ticketId))
-        .sort((a, b) => String(b.settledAt).localeCompare(String(a.settledAt)))
+        .sort((a, b) => String(a.settledAt).localeCompare(String(b.settledAt)))
         .map(item => [item.ticketId, item]));
       return send(res, 200, {
         tickets: history.items.map(ticket => ({ ...ticket, settlement: settlementByTicket.get(ticket.ticketId) || null })),
