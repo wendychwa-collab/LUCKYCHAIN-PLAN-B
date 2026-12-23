@@ -23,6 +23,9 @@ type Purchase = {
     specialMatched: boolean;
     matchedMainCount: number;
     payoutStatus: string;
+    payoutAmountAtomic?: string | null;
+    payoutCurrency?: string;
+    prizeRuleVersion?: number | null;
     settledAt: string;
   } | null;
 };
