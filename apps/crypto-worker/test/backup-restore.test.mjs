@@ -1,15 +1,15 @@
-// Isolated synthetic backup tests: no production token, user data or live secrets are used.
-import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { spawn } from "node:child_process";
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import test from "node:test";
+import assert from "node:assert/strict";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { restoreArchiveSafely, validateArchive, validateArchiveEntries } from "../api/src/backup-archive.mjs";
 
-function runTar(args, input = null, collect = false) {
+function runTar(args, input = null, collectStdout = false) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn("tar", args, { stdio: ["pipe", collect ? "pipe" : "ignore", "pipe"] });
+    const child = spawn("tar", args, { stdio: ["pipe", collectStdout ? "pipe" : "ignore", "pipe"] });
     const stdout = [];
     const stderr = [];
     child.stdout?.on("data", chunk => stdout.push(chunk));
@@ -27,58 +27,86 @@ function encryptArchive(archive, key) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   const ciphertext = Buffer.concat([cipher.update(archive), cipher.final()]);
-  return { iv, ciphertext, tag: cipher.getAuthTag(), sha256: createHash("sha256").update(archive).digest("hex") };
+  return { iv, ciphertext, authTag: cipher.getAuthTag(), sha256: createHash("sha256").update(archive).digest("hex") };
 }
 
-function decryptArchive(record, key) {
-  const decipher = createDecipheriv("aes-256-gcm", key, record.iv);
-  decipher.setAuthTag(record.tag);
-  const archive = Buffer.concat([decipher.update(record.ciphertext), decipher.final()]);
-  const digest = createHash("sha256").update(archive).digest("hex");
-  if (digest !== record.sha256) throw new Error("archive SHA-256 mismatch");
+function decryptArchive(encrypted, key) {
+  const decipher = createDecipheriv("aes-256-gcm", key, encrypted.iv);
+  decipher.setAuthTag(encrypted.authTag);
+  const archive = Buffer.concat([decipher.update(encrypted.ciphertext), decipher.final()]);
+  assert.equal(createHash("sha256").update(archive).digest("hex"), encrypted.sha256, "archive SHA-256 mismatch");
   return archive;
 }
 
-test("encrypted backup restores required SoftHSM and application files with matching SHA-256", async t => {
-  const root = await mkdtemp(join(tmpdir(), "planb-backup-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+async function makeSyntheticArchive(root) {
   const source = join(root, "source");
-  const target = join(root, "restored");
   for (const dir of ["tokens", "softhsm", "keys"]) await mkdir(join(source, dir), { recursive: true });
   await writeFile(join(source, "tokens", "token.db"), "synthetic-token-material");
   await writeFile(join(source, "softhsm", "softhsm2.conf"), "directories.tokendir = tokens");
   await writeFile(join(source, "keys", "plan-b.asc"), "synthetic-pgp-key");
   await writeFile(join(source, "plan-b.json"), JSON.stringify({ draws: [{ round: "SYNTH-001" }] }));
   await writeFile(join(source, "admin-auth.json"), JSON.stringify({ admins: [{ id: "synthetic-admin" }] }));
-  const entries = ["tokens", "softhsm", "keys", "plan-b.json", "admin-auth.json"];
-  const archive = await runTar(["-czf", "-", "-C", source, ...entries], null, true);
-  assert.ok(archive.length > 0);
+  return runTar(["-czf", "-", "-C", source, "tokens", "softhsm", "keys", "plan-b.json", "admin-auth.json"], null, true);
+}
+
+test("synthetic encrypted archive validates and restores without overwriting", async t => {
+  const root = await mkdtemp(join(tmpdir(), "planb-backup-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, "restored");
+  const archive = await makeSyntheticArchive(root);
   const key = randomBytes(32);
   const encrypted = encryptArchive(archive, key);
-  assert.equal(createHash("sha256").update(decryptArchive(encrypted, key)).digest("hex"), encrypted.sha256);
-  await mkdir(target, { recursive: true });
-  await runTar(["-xzf", "-", "-C", target], decryptArchive(encrypted, key));
-  for (const path of entries) await stat(resolve(target, path));
-  assert.equal(await readFile(join(target, "plan-b.json"), "utf8"), await readFile(join(source, "plan-b.json"), "utf8"));
-  assert.equal(await readFile(join(target, "admin-auth.json"), "utf8"), await readFile(join(source, "admin-auth.json"), "utf8"));
+  const plaintext = decryptArchive(encrypted, key);
+  assert.deepEqual((await validateArchive(plaintext)).sort(), ["admin-auth.json", "keys", "plan-b.json", "softhsm", "tokens"].sort());
+  await restoreArchiveSafely(plaintext, target);
+  assert.equal(await readFile(join(target, "plan-b.json"), "utf8"), JSON.stringify({ draws: [{ round: "SYNTH-001" }] }));
+  assert.equal(await readFile(join(target, "admin-auth.json"), "utf8"), JSON.stringify({ admins: [{ id: "synthetic-admin" }] }));
   assert.equal(await readFile(join(target, "tokens", "token.db"), "utf8"), "synthetic-token-material");
 });
 
-test("corrupted ciphertext is rejected by AES-256-GCM authentication", () => {
-  const key = randomBytes(32);
-  const encrypted = encryptArchive(Buffer.from("synthetic archive"), key);
-  encrypted.ciphertext[0] ^= 0x01;
-  assert.throws(() => decryptArchive(encrypted, key));
+test("archive path traversal, absolute paths and unexpected roots are rejected", () => {
+  const base = [
+    { name: "tokens/", type: "d" }, { name: "softhsm/", type: "d" }, { name: "keys/", type: "d" },
+    { name: "plan-b.json", type: "-" }, { name: "admin-auth.json", type: "-" }
+  ];
+  assert.throws(() => validateArchiveEntries([...base, { name: "../escape", type: "-" }]), /unsafe|canonical/i);
+  assert.throws(() => validateArchiveEntries([...base, { name: "/tmp/escape", type: "-" }]), /unsafe/i);
+  assert.throws(() => validateArchiveEntries([...base, { name: "unexpected/file", type: "-" }]), /unexpected/i);
 });
 
-test("archive digest mismatch is rejected even when ciphertext authentication succeeds", () => {
+test("archive symlinks, hardlinks and special files are rejected", () => {
+  const base = [
+    { name: "tokens/", type: "d" }, { name: "softhsm/", type: "d" }, { name: "keys/", type: "d" },
+    { name: "plan-b.json", type: "-" }, { name: "admin-auth.json", type: "-" }
+  ];
+  assert.throws(() => validateArchiveEntries([...base, { name: "tokens/link", type: "l" }]), /link or special/i);
+  assert.throws(() => validateArchiveEntries([...base, { name: "tokens/hardlink", type: "h" }]), /link or special/i);
+});
+
+test("restore refuses to overwrite any existing state file", async t => {
+  const root = await mkdtemp(join(tmpdir(), "planb-restore-protect-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, "target");
+  await mkdir(target, { recursive: true });
+  await writeFile(join(target, "admin-auth.json"), "preserve-existing-admin");
+  const archive = await makeSyntheticArchive(root);
+  await assert.rejects(() => restoreArchiveSafely(archive, target), /refused to overwrite/i);
+  assert.equal(await readFile(join(target, "admin-auth.json"), "utf8"), "preserve-existing-admin");
+  await assert.rejects(() => readFile(join(target, "plan-b.json"), "utf8"), { code: "ENOENT" });
+});
+
+test("corrupted ciphertext and wrong backup keys are rejected", () => {
+  const key = randomBytes(32);
+  const encrypted = encryptArchive(Buffer.from("synthetic archive"), key);
+  const corrupted = { ...encrypted, ciphertext: Buffer.from(encrypted.ciphertext) };
+  corrupted.ciphertext[0] ^= 0x01;
+  assert.throws(() => decryptArchive(corrupted, key));
+  assert.throws(() => decryptArchive(encrypted, randomBytes(32)));
+});
+
+test("archive digest mismatch is rejected after authenticated decryption", () => {
   const key = randomBytes(32);
   const encrypted = encryptArchive(Buffer.from("synthetic archive"), key);
   encrypted.sha256 = "0".repeat(64);
   assert.throws(() => decryptArchive(encrypted, key), /SHA-256 mismatch/);
-});
-
-test("wrong backup key is rejected by authenticated decryption", () => {
-  const encrypted = encryptArchive(Buffer.from("synthetic archive"), randomBytes(32));
-  assert.throws(() => decryptArchive(encrypted, randomBytes(32)));
 });
