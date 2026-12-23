@@ -7,6 +7,7 @@ import WalletIdentity from "../wallet-identity";
 import "./account.css";
 
 const BSC_TESTNET_CHAIN_ID = 97;
+const PLAN_B_API = process.env.NEXT_PUBLIC_PLAN_B_API_URL || "http://localhost:4000";
 type Purchase = {
   ticketId: string;
   mainNumbers: number[];
@@ -61,7 +62,7 @@ export default function AccountPage() {
           if (!response.ok) throw new Error(data.error || "暫時無法讀取錢包餘額與交易紀錄");
           return data as WalletSummary;
         }),
-      fetch("/api/draws", { cache: "no-store" })
+      fetch(PLAN_B_API + "/api/draws", { cache: "no-store" })
         .then(async response => {
           if (!response.ok) throw new Error("目前無法讀取官方開獎紀錄");
           return response.json() as Promise<DrawResult[]>;
