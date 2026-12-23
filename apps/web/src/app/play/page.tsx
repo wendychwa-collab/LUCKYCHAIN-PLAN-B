@@ -82,7 +82,14 @@ export default function PlayPage() {
   }, []);
 
   useEffect(() => {
-    if (!isConnected || !connectedAddress) { setTickets([]); return; }
+    if (!isConnected || !connectedAddress) {
+      setTickets([]);
+      setTicketHistoryTotal(0);
+      setTicketHistoryCursor(null);
+      setTicketHistoryPage(0);
+      setTicketHistoryAutoRotate(false);
+      return;
+    }
     let active = true;
     fetch("/api/v1/testnet/tickets?wallet=" + encodeURIComponent(connectedAddress) + "&limit=6", { cache: "no-store" })
       .then(async response => { if (!response.ok) throw new Error("無法讀取投注紀錄"); return response.json() as Promise<{tickets: Ticket[]; totalCount: number; nextCursor: string | null}>; })
