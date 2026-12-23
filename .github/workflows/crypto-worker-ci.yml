@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - hardening/backup-restore-decouple
     paths:
       - "apps/crypto-worker/**"
       - "apps/api/**"
