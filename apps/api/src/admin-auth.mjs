@@ -535,7 +535,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     const state = await loadState();
     const found = findSession(state, req);
     if (!found) { message(res, send, 401, "請先完成管理員登入及 MFA 驗證。"); return true; }
-    return response(res, send, 200, { isOwner: ownerOnly(state, found.admin) });
+    return response(res, send, 200, { isOwner: ownerOnly(state, found.admin) && freshMfa(found.session) });
   }
 
   if (method === "GET" && path === "/api/v1/admin/overview") {
