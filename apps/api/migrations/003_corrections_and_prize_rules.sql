@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS draw_correction_events (
   event_type TEXT NOT NULL CHECK (event_type IN ('submitted','queued','released','reconciled','rejected')),
   actor_id TEXT NOT NULL,
   reason TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (request_id, event_type)
 );
 DROP TRIGGER IF EXISTS draw_correction_events_immutable ON draw_correction_events;
 CREATE TRIGGER draw_correction_events_immutable
