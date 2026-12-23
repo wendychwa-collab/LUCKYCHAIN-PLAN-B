@@ -74,6 +74,11 @@ jobs:
       - name: Run PostgreSQL admin-auth persistence integration test
         run: node --test apps/api/test/admin-auth-postgres.integration.test.mjs
 
+      - name: Run PostgreSQL draw release pointer integration test
+        env:
+          PLANB_RUN_POINTER_INTEGRATION: "true"
+        run: node --test apps/api/test/draw-release-pointer.integration.test.mjs
+
       - name: Run Worker unit tests
         run: npm test -w @luckychain/plan-b-crypto-worker
 
