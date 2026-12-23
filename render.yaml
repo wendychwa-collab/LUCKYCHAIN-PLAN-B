@@ -1,15 +1,11 @@
-# Zero-cost PLAN B test deployment. Free Render web services have ephemeral
-# filesystems; SoftHSM2 token and test state are disposable across sleep/restart/redeploy.
+# Free PLAN B staging configuration. Filesystem and SoftHSM token are ephemeral;
+# use only disposable test data until durable storage is explicitly approved.
 # API and Worker run in one container because they share local files.
 services:
   - type: web
     name: luckychain-plan-b-api-staging
     runtime: docker
-    plan: starter
-    disk:
-      name: planb-admin-state
-      mountPath: /var/data
-      sizeGB: 1
+    plan: free
     region: singapore
     dockerfilePath: ./Dockerfile.planb
     dockerContext: .
