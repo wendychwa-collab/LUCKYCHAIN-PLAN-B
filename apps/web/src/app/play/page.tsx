@@ -22,6 +22,11 @@ export default function PlayPage() {
   const [pool, setPool] = useState<PrizePool | null>(null);
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
   const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [ticketHistoryTotal, setTicketHistoryTotal] = useState(0);
+  const [ticketHistoryCursor, setTicketHistoryCursor] = useState<string | null>(null);
+  const [ticketHistoryPage, setTicketHistoryPage] = useState(0);
+  const [ticketHistoryLoading, setTicketHistoryLoading] = useState(false);
+  const [ticketHistoryAutoRotate, setTicketHistoryAutoRotate] = useState(false);
   const { address: connectedAddress, chainId, isConnected } = useAccount();
   const { open: openWalletConnect } = useAppKit();
   const [continueToPaymentAfterConnect, setContinueToPaymentAfterConnect] = useState(false);
@@ -79,12 +84,48 @@ export default function PlayPage() {
   useEffect(() => {
     if (!isConnected || !connectedAddress) { setTickets([]); return; }
     let active = true;
-    fetch("/api/v1/testnet/tickets?wallet=" + encodeURIComponent(connectedAddress), { cache: "no-store" })
-      .then(async response => { if (!response.ok) throw new Error("無法讀取投注紀錄"); return response.json() as Promise<{tickets: Ticket[]}>; })
-      .then(data => { if (active) setTickets(data.tickets || []); })
+    fetch("/api/v1/testnet/tickets?wallet=" + encodeURIComponent(connectedAddress) + "&limit=6", { cache: "no-store" })
+      .then(async response => { if (!response.ok) throw new Error("無法讀取投注紀錄"); return response.json() as Promise<{tickets: Ticket[]; totalCount: number; nextCursor: string | null}>; })
+      .then(data => {
+        if (!active) return;
+        setTickets(data.tickets || []);
+        setTicketHistoryTotal(data.totalCount || 0);
+        setTicketHistoryCursor(data.nextCursor || null);
+        setTicketHistoryPage(0);
+      })
       .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "投注紀錄讀取失敗"); });
     return () => { active = false; };
   }, [isConnected, connectedAddress]);
+
+  async function advanceTicketHistory() {
+    const loadedPages = Math.ceil(tickets.length / 6);
+    if (ticketHistoryPage + 1 < loadedPages) {
+      setTicketHistoryPage(page => page + 1);
+      return;
+    }
+    if (!ticketHistoryCursor || ticketHistoryLoading || !connectedAddress) return;
+    setTicketHistoryLoading(true);
+    try {
+      const query = new URLSearchParams({ wallet: connectedAddress, limit: "6", cursor: ticketHistoryCursor });
+      const response = await fetch("/api/v1/testnet/tickets?" + query.toString(), { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "無法載入下一組投注紀錄");
+      setTickets(current => [...current, ...(data.tickets || [])]);
+      setTicketHistoryCursor(data.nextCursor || null);
+      setTicketHistoryTotal(data.totalCount || ticketHistoryTotal);
+      setTicketHistoryPage(page => page + 1);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "下一組投注紀錄載入失敗");
+    } finally {
+      setTicketHistoryLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!ticketHistoryAutoRotate || tickets.length <= 6 && !ticketHistoryCursor) return;
+    const timer = window.setInterval(() => { void advanceTicketHistory(); }, 6000);
+    return () => window.clearInterval(timer);
+  }, [ticketHistoryAutoRotate, tickets.length, ticketHistoryCursor, ticketHistoryPage, ticketHistoryLoading, connectedAddress]);
 
   function renderNumberBall(number: number, mode: "main" | "special") {
     const info = getNumberInfo(number, calendarDate);
@@ -199,7 +240,18 @@ export default function PlayPage() {
           <button id="wallet-payment-action" className="ticket-submit" disabled={busy || !isConnected || !connectedAddress || !paymentConfig || chainId!==97 || mainNumbers.length!==6 || specialNumber===null} onClick={()=>void submitGameWager()}>{busy?"等待鏈上確認…":"支付 0.0001 tBNB 並建立注單"}</button>
           {!isConnected && <Link className="ticket-login-link" href="/account">連接錢包 ↗</Link>}
           <small>僅供 BNB Testnet 技術測試。每組完整七球收取 0.0001 tBNB；測試幣無真實價值。請勿使用 BNB 主網或真實資金。</small>
-          {isConnected && <section className="ticket-history"><div className="ticket-history-heading"><h3>我的投注号码</h3><span>共 {tickets.length} 笔</span></div>{tickets.length === 0 ? <p>尚無已驗證付款的注單。</p> : tickets.map(ticket => <article key={ticket.ticketId}><b><span className="ticket-history-main">{ticket.mainNumbers.map(n=>String(n).padStart(2,"0")).join(" · ")}</span><span className="ticket-history-special">特码 {String(ticket.specialNumber).padStart(2,"0")}</span></b></article>)}</section>}
+          {isConnected && <section className="ticket-history">
+            <div className="ticket-history-heading"><h3>我的投注号码</h3><span>共 {ticketHistoryTotal} 组</span></div>
+            {tickets.length === 0 ? <p>尚無已驗證付款的注單。</p> : <>
+              <div className="ticket-history-page-meta">顯示第 {ticketHistoryPage * 6 + 1}–{Math.min((ticketHistoryPage + 1) * 6, ticketHistoryTotal)} 組 / 共 {ticketHistoryTotal} 組</div>
+              {tickets.slice(ticketHistoryPage * 6, ticketHistoryPage * 6 + 6).map(ticket => <article key={ticket.ticketId}><b><span className="ticket-history-main">{ticket.mainNumbers.map(n=>String(n).padStart(2,"0")).join(" · ")}</span><span className="ticket-history-special">特码 {String(ticket.specialNumber).padStart(2,"0")}</span></b></article>)}
+              <div className="ticket-history-controls">
+                <button type="button" onClick={() => setTicketHistoryPage(page => Math.max(0, page - 1))} disabled={ticketHistoryPage === 0}>上一組</button>
+                <button type="button" onClick={() => void advanceTicketHistory()} disabled={ticketHistoryLoading || (!ticketHistoryCursor && ticketHistoryPage + 1 >= Math.ceil(tickets.length / 6))}>{ticketHistoryLoading ? "載入中…" : "下一組"}</button>
+                <button type="button" onClick={() => setTicketHistoryAutoRotate(value => !value)} disabled={ticketHistoryTotal <= 6}>{ticketHistoryAutoRotate ? "停止輪播" : "自動輪播"}</button>
+              </div>
+            </>}
+          </section>}
         </aside>
       </div>
       <section className="play-rules"><h2>玩法與公平性說明</h2><div><p><b>號碼範圍</b> 01–49；選擇六個不同平码，再選一個不同的特码。</p><p><b>正式隨機機制</b> 正式開獎規劃使用鏈上 VRF；快速選號僅供玩家自行挑選號碼，正式開獎結果以鏈上 VRF 為準。</p><p><b>獎池資訊</b> 今日獎池以平台公布快照展示，未標示鏈上驗證前不代表鏈上合約資產餘額。</p><p><b>測試網價格</b> 每組完整七球為 0.0001 tBNB；只接受 Chain ID 97，主網及其他網絡一律拒絕。</p></div></section>
