@@ -322,17 +322,20 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/v1/testnet/wallet/summary") {
       const wallet = String(url.searchParams.get("wallet") || "").trim();
       if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });
-      const [balanceWei, state] = await Promise.all([rpc("eth_getBalance", [wallet, "latest"]), load()]);
+      const state = await load();
       const tickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());
-      const wei = BigInt(balanceWei || "0x0");
-      const whole = wei / 1000000000000000000n;
-      const fraction = (wei % 1000000000000000000n).toString().padStart(18, "0").slice(0, 8);
+      let balanceWei = null;
+      try { balanceWei = await rpc("eth_getBalance", [wallet, "latest"]); } catch {}
+      const wei = balanceWei === null ? null : BigInt(balanceWei || "0x0");
+      const whole = wei === null ? null : wei / 1000000000000000000n;
+      const fraction = wei === null ? null : (wei % 1000000000000000000n).toString().padStart(18, "0").slice(0, 8);
       return send(res, 200, {
         wallet,
         chainId: TESTNET_CHAIN_ID,
         currency: "tBNB",
-        balanceWei: wei.toString(),
-        balance: whole.toString() + "." + fraction,
+        balanceWei: wei === null ? null : wei.toString(),
+        balance: wei === null ? null : whole.toString() + "." + fraction,
+        balanceAvailable: wei !== null,
         purchaseCount: tickets.length,
         purchases: tickets
       });
