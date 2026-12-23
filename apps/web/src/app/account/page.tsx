@@ -34,6 +34,8 @@ type WalletSummary = {
   balanceAvailable: boolean;
   purchaseCount: number;
   purchases: Purchase[];
+  nextCursor?: string | null;
+  pageSize?: number;
 };
 function shortAddress(address: string) { return `${address.slice(0, 7)}…${address.slice(-5)}`; }
 
@@ -47,6 +49,7 @@ export default function AccountPage() {
   const [drawResults, setDrawResults] = useState<DrawResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const onBscTestnet = chainId === BSC_TESTNET_CHAIN_ID;
 
@@ -56,7 +59,7 @@ export default function AccountPage() {
     setLoading(true);
     setError("");
     Promise.all([
-      fetch("/api/v1/testnet/wallet/summary?wallet=" + encodeURIComponent(address), { cache: "no-store" })
+      fetch("/api/v1/testnet/wallet/summary?wallet=" + encodeURIComponent(address) + "&limit=6", { cache: "no-store" })
         .then(async response => {
           const data = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(data.error || "暫時無法讀取錢包餘額與交易紀錄");
@@ -77,6 +80,26 @@ export default function AccountPage() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [address, isConnected]);
+
+  async function loadMorePurchases() {
+    if (!address || !summary?.nextCursor || historyLoading) return;
+    setHistoryLoading(true);
+    try {
+      const query = new URLSearchParams({ wallet: address, limit: "6", cursor: summary.nextCursor });
+      const response = await fetch("/api/v1/testnet/wallet/summary?" + query.toString(), { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "無法載入更多投注紀錄");
+      setSummary(current => current ? {
+        ...current,
+        purchases: [...current.purchases, ...(data.purchases || [])],
+        nextCursor: data.nextCursor ?? null
+      } : current);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "更多投注紀錄載入失敗");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
 
   async function switchToBnbTestnet() {
     try { await switchChainAsync({ chainId: BSC_TESTNET_CHAIN_ID }); }
@@ -130,7 +153,7 @@ export default function AccountPage() {
           </section>
 
           <section className="wallet-panel wallet-purchases-panel">
-            <div className="wallet-panel-heading"><div><span className="wallet-kicker">PURCHASE HISTORY</span><h2>投注及購買交易紀錄</h2></div><span className="wallet-status is-connected">{summary?.purchases?.length ?? 0} 筆</span></div>
+            <div className="wallet-panel-heading"><div><span className="wallet-kicker">PURCHASE HISTORY</span><h2>投注及購買交易紀錄</h2></div><span className="wallet-status is-connected">{summary?.purchaseCount ?? summary?.purchases?.length ?? 0} 筆</span></div>
             {loading ? <p className="wallet-intro">正在讀取交易紀錄…</p> : !summary?.purchases?.length ? <p className="wallet-intro">目前沒有已驗證的投注付款紀錄。完成測試網付款後，完整注單編號、鏈路哈希及付款時間會顯示在這裡。</p> : (
               <div className="wallet-purchase-list">
                 {summary.purchases.map(purchase => <article className="wallet-purchase-item" key={purchase.ticketId}>
@@ -161,6 +184,9 @@ export default function AccountPage() {
                 </article>)}
               </div>
             )}
+            {summary?.nextCursor && <button type="button" className="wallet-secondary-button" onClick={() => void loadMorePurchases()} disabled={historyLoading}>
+              {historyLoading ? "載入中…" : "載入更多投注紀錄"}
+            </button>}
           </section>
         </>}
 
