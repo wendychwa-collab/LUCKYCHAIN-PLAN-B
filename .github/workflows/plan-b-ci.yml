@@ -5,7 +5,7 @@ permissions:
 
 on:
   push:
-    branches: [main, deploy/secure-single-instance-staging]
+    branches: [main, deploy/secure-single-instance-staging, hardening/backup-restore-decouple]
   pull_request:
     branches: [main, deploy/secure-single-instance-staging]
 jobs:
