@@ -183,6 +183,7 @@ export async function createPostgresStore({
   }
 
   async function saveQueuedManifest(round, manifest) {
+    const version = Number(manifest.releaseVersion || 1);
     await pool.query(
       `INSERT INTO draw_rounds(round_id,scheduled_at,state,current_release_version)
        VALUES ($1,$2,'scheduled',1)
@@ -190,23 +191,23 @@ export async function createPostgresStore({
       [String(round), manifest.releaseAt]
     );
     await pool.query(
-      `INSERT INTO draw_manifest_queue(round_id,manifest,status)
-       VALUES ($1,$2::jsonb,'queued')
-       ON CONFLICT (round_id) DO UPDATE SET manifest = EXCLUDED.manifest
+      `INSERT INTO draw_manifest_queue(round_id,release_version,manifest,status)
+       VALUES ($1,$2,$3::jsonb,'queued')
+       ON CONFLICT (round_id,release_version) DO UPDATE SET manifest = EXCLUDED.manifest
        WHERE draw_manifest_queue.status = 'queued'`,
-      [String(round), JSON.stringify(manifest)]
+      [String(round), version, JSON.stringify(manifest)]
     );
   }
 
-  async function rejectQueuedManifest(round) {
+  async function rejectQueuedManifest(round, version = 1) {
     await pool.query(
-      "UPDATE draw_manifest_queue SET status = 'rejected' WHERE round_id = $1 AND status = 'queued'",
-      [String(round)]
+      "UPDATE draw_manifest_queue SET status = 'rejected' WHERE round_id = $1 AND release_version = $2 AND status = 'queued'",
+      [String(round), Number(version)]
     );
   }
 
   async function listQueuedManifests() {
-    const result = await pool.query("SELECT round_id, manifest FROM draw_manifest_queue WHERE status = 'queued' ORDER BY queued_at");
+    const result = await pool.query("SELECT round_id, release_version, manifest FROM draw_manifest_queue WHERE status = 'queued' ORDER BY queued_at");
     return result.rows;
   }
 
@@ -224,13 +225,13 @@ export async function createPostgresStore({
       );
       await client.query(
         `INSERT INTO draw_release_versions(
-          id,round_id,version,manifest_digest,owner_signature_fingerprint,
+          id,round_id,version,supersedes_version,manifest_digest,owner_signature_fingerprint,
           main_numbers,special_number,released_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
         ON CONFLICT (round_id,version) DO NOTHING`,
         [
-          randomUUID(), String(round), Number(version), String(record.commitment),
-          String(process.env.OWNER_PUBLIC_KEY_FINGERPRINT || "fingerprint-not-configured"),
+          randomUUID(), String(round), Number(version), Number(version) > 1 ? Number(version) - 1 : null,
+          String(record.commitment), String(process.env.OWNER_PUBLIC_KEY_FINGERPRINT || "fingerprint-not-configured"),
           record.mainNumbers, record.specialNumber, record.releasedAt
         ]
       );
@@ -261,13 +262,24 @@ export async function createPostgresStore({
         throw new Error("A conflicting immutable released draw record already exists");
       }
       await client.query(
-        "UPDATE draw_manifest_queue SET status = 'released', released_at = $2 WHERE round_id = $1",
-        [String(round), record.releasedAt]
+        "UPDATE draw_manifest_queue SET status = 'released', released_at = $3 WHERE round_id = $1 AND release_version = $2",
+        [String(round), Number(version), record.releasedAt]
       );
       await client.query(
         "UPDATE draw_rounds SET state = 'released', current_release_version = $2, updated_at = now() WHERE round_id = $1",
         [String(round), Number(version)]
       );
+      if (Number(version) > 1) {
+        const correction = await client.query(
+          "SELECT id FROM draw_correction_requests WHERE round_id = $1 AND to_version = $2",
+          [String(round), Number(version)]
+        );
+        if (!correction.rowCount) throw new Error("Correction release has no immutable correction request");
+        await client.query(
+          "INSERT INTO draw_correction_events(id,request_id,event_type,actor_id) VALUES ($1,$2,'released','softhsm-worker')",
+          [randomUUID(), correction.rows[0].id]
+        );
+      }
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
@@ -381,7 +393,9 @@ export async function createPostgresStore({
     const rows = await listQueuedManifests();
     await mkdir(queueDir, { recursive: true, mode: 0o700 });
     for (const row of rows) {
-      const target = join(queueDir, String(row.round_id) + ".json");
+      const target = join(queueDir, Number(row.release_version) > 1
+        ? String(row.round_id) + ".v" + String(row.release_version) + ".json"
+        : String(row.round_id) + ".json");
       try {
         await readFile(target, "utf8");
       } catch (error) {
