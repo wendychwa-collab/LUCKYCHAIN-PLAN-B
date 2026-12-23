@@ -323,6 +323,9 @@ async function enqueueManifest(manifest) {
     throw error;
   }
   const metadata = validateEncryptedManifest(manifest);
+  if (Number(manifest.releaseVersion || 1) !== 1 || manifest.supersedesVersion != null) {
+    throw Object.assign(new Error("Initial draw submissions must use releaseVersion 1 without a superseded version"), { statusCode: 400 });
+  }
   const originalState = await load();
   if (originalState.draws.some((draw) => draw.round === metadata.round)) {
     throw Object.assign(new Error("该期数已经存在"), { statusCode: 409 });
