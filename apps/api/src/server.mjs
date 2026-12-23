@@ -319,7 +319,14 @@ const server = createServer(async (req, res) => {
       if (!config) return send(res, 503, { error: "Testnet payment receiver is not configured" });
       return send(res, 200, config);
     }
-    if (req.method === "GET" && url.pathname === "/api/v1/testnet/tickets") {\n      const wallet = String(url.searchParams.get("wallet") || "").trim();\n      if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });\n      const state = await load();\n      const tickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());\n      return send(res, 200, { tickets });\n    }\n    if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/verify") {
+    if (req.method === "GET" && url.pathname === "/api/v1/testnet/tickets") {
+      const wallet = String(url.searchParams.get("wallet") || "").trim();
+      if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });
+      const state = await load();
+      const tickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());
+      return send(res, 200, { tickets });
+    }
+    if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/verify") {
       const input = await body(req);
       return await withMutationLock(async () => {
         const txHash = String(input.txHash || "").toLowerCase();
