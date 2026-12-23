@@ -43,6 +43,7 @@ jobs:
           --health-retries 5
     env:
       PLANB_TEST_DATABASE_URL: postgresql://planb_test:planb_test@localhost:5432/planb_test
+      PLANB_PG_SSL: disable
     steps:
       - name: Runner diagnostics
         run: |
