@@ -45,6 +45,7 @@ async function archiveToken() {
   if (!archive.length) throw new Error("SoftHSM and application-state archive is empty");
   await validateArchive(archive);
   const manifest = await createFileManifest(dataDir, entries);
+  await verifyArchiveManifest(archive, manifest);
   return { archive, manifest };
 }
 
@@ -67,6 +68,7 @@ try {
         throw new Error("SoftHSM backup archive integrity check failed");
       }
       if (row.manifest_version !== 1) throw new Error("Unsupported SoftHSM backup manifest version");
+      await validateArchive(archive);
       const verified = await verifyArchiveManifest(archive, row.file_manifest);
       process.stdout.write("MANIFEST_FILES_VERIFIED=" + verified.fileCount + "\\n");
       await restoreArchiveSafely(archive, dataDir);
