@@ -341,7 +341,7 @@ export async function createPostgresStore({
 
   async function importQueueFiles(queueDir) {
     let files = [];
-    try { files = (await readdir(queueDir)).filter(name => /^\\d{1,32}\\.json$/.test(name)); }
+    try { files = (await readdir(queueDir)).filter(name => /^\d{1,32}\.json$/.test(name)); }
     catch (error) { if (error?.code !== "ENOENT") throw error; }
     for (const file of files) {
       const manifest = JSON.parse(await readFile(join(queueDir, file), "utf8"));
