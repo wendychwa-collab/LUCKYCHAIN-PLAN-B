@@ -3,7 +3,8 @@
 import "../login/admin.css";
 import Link from "next/link";
 import AdminLogoutButton from "../admin-logout-button";
-import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { ChangeEvent, FormEvent } from "react";
 
 type Draw = {
   round: string;
