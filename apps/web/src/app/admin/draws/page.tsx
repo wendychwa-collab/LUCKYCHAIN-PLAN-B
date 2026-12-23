@@ -99,6 +99,14 @@ export default function AdminDrawsPage() {
     return btoa(binary);
   }
 
+  // Copy into a fresh ArrayBuffer so WebCrypto never receives a BufferSource
+  // backed by a potentially shared/offset ArrayBufferLike view.
+  function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return copy.buffer;
+  }
+
   function bytesToHex(bytes: Uint8Array): string {
     return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
   }
@@ -147,20 +155,20 @@ export default function AdminDrawsPage() {
       }
       const pemBody = keyData.publicKeyPem.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s/g, "");
       const publicKeyBytes = Uint8Array.from(atob(pemBody), character => character.charCodeAt(0));
-      const publicKeyBuffer = new Uint8Array(publicKeyBytes).buffer;
+      const publicKeyBuffer = toArrayBuffer(publicKeyBytes);
       const rsaPublicKey = await crypto.subtle.importKey(
         "spki", publicKeyBuffer, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]
       );
 
       rawContentKey = crypto.getRandomValues(new Uint8Array(32));
-      const aesKey = await crypto.subtle.importKey("raw", rawContentKey, { name: "AES-GCM" }, false, ["encrypt"]);
+      const aesKey = await crypto.subtle.importKey("raw", toArrayBuffer(rawContentKey), { name: "AES-GCM" }, false, ["encrypt"]);
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const encryptedPayload = new Uint8Array(await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv }, aesKey, new TextEncoder().encode(canonicalJson(payload))
+        { name: "AES-GCM", iv: toArrayBuffer(iv) }, aesKey, new TextEncoder().encode(canonicalJson(payload))
       ));
       const tag = encryptedPayload.slice(encryptedPayload.length - 16);
       const ciphertext = encryptedPayload.slice(0, encryptedPayload.length - 16);
-      const wrappedKey = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsaPublicKey, rawContentKey));
+      const wrappedKey = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsaPublicKey, toArrayBuffer(rawContentKey)));
 
       const unsignedManifest = {
         schema: "planb.draw.v1",
@@ -222,6 +230,29 @@ export default function AdminDrawsPage() {
     if (!file) return;
     setFileName(file.name);
     inspectManifest(await file.text());
+  }
+
+  async function savePrizeRules(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingPrizeRules(true);
+    setError("");
+    setNotice("");
+    try {
+      const data = await request("/api/v1/admin/prize-rules", {
+        method: "POST",
+        body: JSON.stringify({
+          firstPrizeMultiplier: firstPrizeMultiplier.trim(),
+          secondPrizeMultiplier: secondPrizeMultiplier.trim()
+        })
+      });
+      setPrizeRule(data.rule || null);
+      setNotice(data.message || "新的奖金规则版本已保存。");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "保存奖金规则失败");
+    } finally {
+      setSavingPrizeRules(false);
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
