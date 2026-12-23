@@ -215,7 +215,11 @@ function factorList(state, adminId) {
     id, factor_kind: kind, label, verified_at: verifiedAt ? new Date(verifiedAt).toISOString() : null, created_at: new Date(createdAt).toISOString()
   }));
 }
-function ownerOnly(state, admin) {\n  // The canonical owner is the single immutable identity recorded at bootstrap.\n  // A role label alone must never grant root authority.\n  return Boolean(admin && state.ownerAdminId && admin.id === state.ownerAdminId && Array.isArray(admin.roles) && admin.roles.includes("owner"));\n}
+function ownerOnly(state, admin) {
+  // The canonical owner is the single immutable identity recorded at bootstrap.
+  // A role label alone must never grant root authority.
+  return Boolean(admin && state.ownerAdminId && admin.id === state.ownerAdminId && Array.isArray(admin.roles) && admin.roles.includes("owner"));
+}
 function freshMfa(session) { return Boolean(session?.mfaVerifiedAt && Date.now() - session.mfaVerifiedAt <= MFA_FRESH_MS); }
 
 export async function authorizeAdminSession(req, { owner = false, requireFreshMfa = true } = {}) {
