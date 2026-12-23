@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS draw_tickets (
   round_id TEXT REFERENCES draw_rounds(round_id),
   main_numbers SMALLINT[] NOT NULL,
   special_number SMALLINT NOT NULL,
-  stake_minor BIGINT NOT NULL CHECK (stake_minor >= 0),
+  stake_atomic NUMERIC(78,0) NOT NULL CHECK (stake_atomic >= 0),
   currency_code TEXT NOT NULL,
   odds_snapshot JSONB NOT NULL,
   rules_version TEXT NOT NULL,
