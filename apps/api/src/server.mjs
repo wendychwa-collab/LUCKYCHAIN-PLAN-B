@@ -231,7 +231,11 @@ async function readReleased(round) {
     return released;
   } catch (error) {
     if (error?.code === "ENOENT") {
-      if (postgresStore) return await postgresStore.getReleaseRecord(normalizedRound, 1);
+      if (postgresStore) {
+        const durableRelease = await postgresStore.getReleaseRecord(normalizedRound, 1);
+        if (durableRelease) await verifyReleasedRecord(durableRelease);
+        return durableRelease;
+      }
       return null;
     }
     throw error;
