@@ -18,22 +18,22 @@ CREATE OR REPLACE FUNCTION planb_valid_number_set(input_numbers SMALLINT[], expe
 RETURNS BOOLEAN
 LANGUAGE SQL
 IMMUTABLE
-AS $
+AS $fn$
   SELECT COALESCE(
     cardinality(input_numbers) = expected_count
     AND (SELECT count(DISTINCT number) = expected_count AND min(number) >= 1 AND max(number) <= 49 FROM unnest(input_numbers) AS item(number)),
     FALSE
   );
-$;
+$fn$;
 
 CREATE OR REPLACE FUNCTION planb_reject_immutable_mutation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-AS $
+AS $trigger$
 BEGIN
   RAISE EXCEPTION 'Rows in % are immutable; insert a correction or compensating entry instead', TG_TABLE_NAME;
 END;
-$;
+$trigger$;
 
 -- Each published release is append-only. A correction inserts version N+1;
 -- it never overwrites the earlier published numbers.
