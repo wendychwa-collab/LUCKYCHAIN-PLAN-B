@@ -85,12 +85,80 @@ export async function createPostgresStore({
   }
 
   async function saveState(state) {
-    const result = await pool.query(
-      "UPDATE planb_app_state SET state = $1::jsonb, revision = revision + 1, updated_at = now() WHERE singleton = TRUE RETURNING revision",
-      [JSON.stringify(state)]
-    );
-    if (!result.rowCount) throw new Error("PostgreSQL application state update failed");
-    return Number(result.rows[0].revision);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(
+        "UPDATE planb_app_state SET state = $1::jsonb, revision = revision + 1, updated_at = now() WHERE singleton = TRUE RETURNING revision",
+        [JSON.stringify(state)]
+      );
+      if (!result.rowCount) throw new Error("PostgreSQL application state update failed");
+
+      for (const draw of state.draws || []) {
+        await client.query(
+          `INSERT INTO draw_rounds(round_id,scheduled_at,state,current_release_version)
+           VALUES ($1,$2,$3,$4)
+           ON CONFLICT (round_id) DO UPDATE SET
+             scheduled_at = EXCLUDED.scheduled_at,
+             state = CASE WHEN draw_rounds.state = 'correction_pending' THEN draw_rounds.state ELSE EXCLUDED.state END,
+             current_release_version = GREATEST(COALESCE(draw_rounds.current_release_version,1),COALESCE(EXCLUDED.current_release_version,1)),
+             updated_at = now()`,
+          [String(draw.round), draw.scheduledAt, draw.status === "completed" ? "released" : "scheduled", Number(draw.releaseVersion || 1)]
+        );
+      }
+
+      for (const ticket of state.tickets || []) {
+        const payment = ticket.payment || {};
+        const ticketId = String(ticket.ticketId || "");
+        if (!ticketId) continue;
+        const wallet = String(payment.wallet || "legacy-unbound").toLowerCase();
+        const txHash = String(payment.txHash || ("legacy:" + ticketId)).toLowerCase();
+        const paidAt = ticket.createdAt || payment.verifiedAt || new Date().toISOString();
+        await client.query(
+          `INSERT INTO draw_tickets(
+            ticket_id,wallet_address,round_id,main_numbers,special_number,stake_atomic,currency_code,
+            odds_snapshot,rules_version,payment_tx_hash,payment_chain_id,payment_verified_at,created_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13)
+          ON CONFLICT (ticket_id) DO NOTHING`,
+          [
+            ticketId, wallet, ticket.round ? String(ticket.round) : null,
+            ticket.mainNumbers || [], ticket.specialNumber,
+            String(payment.amountWei || "0"), String(payment.currency || "unknown"),
+            JSON.stringify(ticket.oddsSnapshot || { status: "payout-odds-not-configured" }),
+            String(ticket.rulesVersion || "legacy-unavailable"), txHash,
+            Number(payment.chainId || 0), paidAt, paidAt
+          ]
+        );
+      }
+
+      for (const settlement of state.settlements || []) {
+        const release = await client.query(
+          "SELECT id FROM draw_release_versions WHERE round_id = $1 AND version = $2",
+          [String(settlement.round), Number(settlement.drawVersion || 1)]
+        );
+        if (!release.rowCount) continue;
+        await client.query(
+          `INSERT INTO ticket_reconciliations(
+            id,ticket_id,round_id,release_id,release_version,rules_version,
+            matched_main_numbers,special_matched,prize_level,idempotency_key,reconciled_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+          ON CONFLICT (idempotency_key) DO NOTHING`,
+          [
+            settlement.id || crypto.randomUUID(), String(settlement.ticketId), String(settlement.round),
+            release.rows[0].id, Number(settlement.drawVersion || 1), String(settlement.rulesVersion),
+            settlement.matchedMainNumbers || [], Boolean(settlement.specialMatched),
+            String(settlement.prizeLevel || "NONE"), String(settlement.idempotencyKey), settlement.settledAt || new Date().toISOString()
+          ]
+        );
+      }
+      await client.query("COMMIT");
+      return Number(result.rows[0].revision);
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async function withAdvisoryLock(task) {
@@ -108,6 +176,12 @@ export async function createPostgresStore({
 
   async function saveQueuedManifest(round, manifest) {
     await pool.query(
+      `INSERT INTO draw_rounds(round_id,scheduled_at,state,current_release_version)
+       VALUES ($1,$2,'scheduled',1)
+       ON CONFLICT (round_id) DO NOTHING`,
+      [String(round), manifest.releaseAt]
+    );
+    await pool.query(
       `INSERT INTO draw_manifest_queue(round_id,manifest,status)
        VALUES ($1,$2::jsonb,'queued')
        ON CONFLICT (round_id) DO UPDATE SET manifest = EXCLUDED.manifest
@@ -122,16 +196,42 @@ export async function createPostgresStore({
   }
 
   async function saveReleaseRecord(round, version, record) {
-    await pool.query(
-      `INSERT INTO draw_release_records(round_id,version,release_record,released_at)
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO draw_release_versions(
+          id,round_id,version,manifest_digest,owner_signature_fingerprint,
+          main_numbers,special_number,released_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        ON CONFLICT (round_id,version) DO NOTHING`,
+        [
+          crypto.randomUUID(), String(round), Number(version), String(record.commitment),
+          String(process.env.OWNER_PUBLIC_KEY_FINGERPRINT || "fingerprint-not-configured"),
+          record.mainNumbers, record.specialNumber, record.releasedAt
+        ]
+      );
+      await client.query(
+        `INSERT INTO draw_release_records(round_id,version,release_record,released_at)
        VALUES ($1,$2,$3::jsonb,$4)
        ON CONFLICT (round_id,version) DO NOTHING`,
-      [String(round), Number(version), JSON.stringify(record), record.releasedAt]
-    );
-    await pool.query(
-      "UPDATE draw_manifest_queue SET status = 'released', released_at = $2 WHERE round_id = $1",
-      [String(round), record.releasedAt]
-    );
+        [String(round), Number(version), JSON.stringify(record), record.releasedAt]
+      );
+      await client.query(
+        "UPDATE draw_manifest_queue SET status = 'released', released_at = $2 WHERE round_id = $1",
+        [String(round), record.releasedAt]
+      );
+      await client.query(
+        "UPDATE draw_rounds SET state = 'released', current_release_version = $2, updated_at = now() WHERE round_id = $1",
+        [String(round), Number(version)]
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async function getReleaseRecord(round, version = 1) {
