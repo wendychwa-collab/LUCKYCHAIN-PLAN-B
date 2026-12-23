@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 const defaultMigrationsDir = resolve(moduleDir, "../migrations");
 
-function multiplyAtomicByMultiplier(amountAtomic, multiplier) {
+export function multiplyAtomicByMultiplier(amountAtomic, multiplier) {
   const value = String(multiplier || "");
   if (!/^\d{1,12}(?:\.\d{1,8})?$/.test(value)) throw new Error("Prize multiplier is invalid");
   const [whole, fraction = ""] = value.split(".");
