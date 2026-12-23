@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { reconcileTicket } from "./settlement.mjs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -257,6 +258,83 @@ export async function createPostgresStore({
     return result.rows[0]?.release_record || null;
   }
 
+  async function reconcileRound(round, version, releaseRecord) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const release = await client.query(
+        "SELECT id FROM draw_release_versions WHERE round_id = $1 AND version = $2",
+        [String(round), Number(version)]
+      );
+      if (!release.rowCount) throw new Error("Cannot reconcile a draw without a persisted immutable release version");
+      const ticketRows = await client.query(
+        "SELECT ticket_id,round_id,main_numbers,special_number,created_at FROM draw_tickets WHERE round_id = $1 ORDER BY created_at,ticket_id",
+        [String(round)]
+      );
+      const stateResult = await client.query("SELECT state FROM planb_app_state WHERE singleton = TRUE FOR UPDATE");
+      const state = stateResult.rows[0].state;
+      state.settlements = Array.isArray(state.settlements) ? state.settlements : [];
+      const known = new Set(state.settlements.map(item => item.idempotencyKey));
+      let insertedCount = 0;
+      for (const row of ticketRows.rows) {
+        const result = reconcileTicket({
+          ticketId: row.ticket_id,
+          round: String(row.round_id),
+          mainNumbers: row.main_numbers.map(Number),
+          specialNumber: Number(row.special_number)
+        }, {
+          round: String(round),
+          version: Number(version),
+          status: "completed",
+          mainNumbers: releaseRecord.mainNumbers,
+          specialNumber: releaseRecord.specialNumber
+        });
+        const inserted = await client.query(
+          `INSERT INTO ticket_reconciliations(
+            id,ticket_id,round_id,release_id,release_version,rules_version,
+            matched_main_numbers,special_matched,prize_level,idempotency_key,reconciled_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
+          ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
+          [
+            randomUUID(), result.ticketId, result.round, release.rows[0].id, result.drawVersion,
+            result.rulesVersion, result.matchedMainNumbers, result.specialMatched,
+            result.prizeLevel, result.idempotencyKey
+          ]
+        );
+        if (inserted.rowCount && !known.has(result.idempotencyKey)) {
+          state.settlements.push({
+            ...result,
+            settledAt: new Date().toISOString(),
+            payoutStatus: result.isWinner ? "pending-prize-amount-rule" : "no-prize"
+          });
+          known.add(result.idempotencyKey);
+          insertedCount += 1;
+        }
+      }
+      const draw = (state.draws || []).find(item => String(item.round) === String(round));
+      if (draw) {
+        draw.status = "completed";
+        draw.releaseVersion = Number(version);
+        draw.completedAt = releaseRecord.releasedAt;
+      }
+      await client.query(
+        "UPDATE planb_app_state SET state = $1::jsonb, revision = revision + 1, updated_at = now() WHERE singleton = TRUE",
+        [JSON.stringify(state)]
+      );
+      await client.query(
+        "UPDATE draw_rounds SET state = 'released', current_release_version = $2, updated_at = now() WHERE round_id = $1",
+        [String(round), Number(version)]
+      );
+      await client.query("COMMIT");
+      return { round: String(round), version: Number(version), ticketCount: ticketRows.rowCount, insertedCount };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async function appendAudit(event) {
     await pool.query("INSERT INTO planb_audit_log(event) VALUES ($1::jsonb)", [JSON.stringify(event)]);
   }
@@ -298,6 +376,7 @@ export async function createPostgresStore({
     saveQueuedManifest,
     listQueuedManifests,
     saveReleaseRecord,
+    reconcileRound,
     getReleaseRecord,
     appendAudit,
     importQueueFiles,
