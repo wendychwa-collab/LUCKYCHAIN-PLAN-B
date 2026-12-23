@@ -555,7 +555,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     const state = await loadState();
     const found = findSession(state, req);
     if (!found || !ownerOnly(state, found.admin) || !freshMfa(found.session)) { message(res, send, 403, "只有唯一 Owner 且最近 15 分鐘內完成 MFA 的 Session 可以查看 Owner 狀態。"); return true; }
-    return response(res, send, 200, { ownerAdminId: state.ownerAdminId });
+    return response(res, send, 200, { ownerAdminId: state.ownerAdminId, isCurrentOwner: true });
   }
 
   if (path === "/api/v1/admin/owner/recovery/request" && method === "POST") {
