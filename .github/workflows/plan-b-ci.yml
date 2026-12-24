@@ -29,6 +29,23 @@ jobs:
       - run: node --check apps/api/src/server.mjs
       - run: npm test -w @luckychain/plan-b-api
 
+  softhsm-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install disposable SoftHSM test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y softhsm2 opensc
+      - name: Install Worker dependencies
+        run: npm install --workspace=apps/crypto-worker
+      - name: Run SoftHSM release, tamper, and restart-recovery integration
+        run: npm run test:softhsm -w @luckychain/plan-b-crypto-worker
+
   runner-diagnostic:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
