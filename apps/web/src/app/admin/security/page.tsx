@@ -157,7 +157,7 @@ export default function AdminSecurityPage() {
 
       {error && <div className="admin-dashboard-message admin-form-error" role="alert">{error}</div>}
       {notice && <div className="admin-dashboard-message admin-form-message" role="status">{notice}</div>}
-      <footer className="admin-footer"><span>LUCKYCHAIN · ADMIN CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>恢復碼只可使用一次</span></footer>
+      <footer className="admin-footer"><span>Luckychain · ADMIN CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>恢復碼只可使用一次</span></footer>
     </main>
   );
 }
