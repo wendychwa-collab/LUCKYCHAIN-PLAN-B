@@ -75,7 +75,7 @@ export default function NftExchangePage() {
         </div>
         <p className="nft-footnote">安全提醒：請勿向任何人提供錢包助記詞或私鑰。正式兌換只會透過本站公告的流程進行。</p>
       </section>
-      <footer className="nft-footer"><span>© 台灣六合彩</span><a href="/account">前往用戶中心 ↗</a></footer>
+      <footer className="nft-footer"><span>© Luckychain</span><a href="/account">前往用戶中心 ↗</a></footer>
     </main>
   );
 }
