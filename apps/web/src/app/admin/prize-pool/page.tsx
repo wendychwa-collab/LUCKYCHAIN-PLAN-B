@@ -97,7 +97,7 @@ export default function PrizePoolAdminPage() {
   }, [mode, walletAddress]);
 
   return <main className="admin-shell"><div className="admin-backdrop" />
-    <header className="admin-topbar"><Link href="/" className="admin-brand"><span className="admin-brand-mark">台</span><span>台灣六合彩<small>OPERATIONS CONSOLE</small></span></Link><div className="admin-top-meta">PRIZE POOL DISCLOSURE <span className="admin-preview-tag">SOURCE MODE</span></div><AdminLogoutButton /></header>
+    <header className="admin-topbar"><Link href="/" className="admin-brand"><span className="admin-brand-mark">L</span><span>Luckychain<small>OPERATIONS CONSOLE</small></span></Link><div className="admin-top-meta">PRIZE POOL DISCLOSURE <span className="admin-preview-tag">SOURCE MODE</span></div><AdminLogoutButton /></header>
     <section className="admin-intro"><div className="admin-eyebrow">CONTROL ROOM / TRANSPARENCY</div><h1>獎池資訊管理</h1><p>兩種來源只能啟用其中一種：人工公布獎池，或讀取指定錢包的鏈上即時餘額。切換後，公開首頁只顯示目前啟用的來源。</p></section>
 
     <section className="admin-dashboard-panel">
@@ -136,6 +136,6 @@ export default function PrizePoolAdminPage() {
     <section className="admin-dashboard-panel"><div className="admin-card-kicker">API CONNECTION</div><h2>獎池資料 API</h2><p className="admin-dashboard-note">管理 API：<code>/api/v1/admin/prize-pool</code>（讀取設定、切換模式、人工公布）。公開 API：<code>/api/v1/prize-pool/current</code>（首頁讀取目前啟用來源）。</p></section>
     {error && <div className="admin-dashboard-message admin-form-error" role="alert">{error}</div>}
     {message && <div className="admin-dashboard-message admin-form-message" role="status">{message}</div>}
-    <footer className="admin-footer"><span>TAIWAN LOTTO · ADMIN CONSOLE</span><Link href="/admin/dashboard">營運總覽</Link><span>人工公布與錢包即時讀取互斥</span></footer>
+    <footer className="admin-footer"><span>Luckychain · ADMIN CONSOLE</span><Link href="/admin/dashboard">營運總覽</Link><span>人工公布與錢包即時讀取互斥</span></footer>
   </main>;
 }

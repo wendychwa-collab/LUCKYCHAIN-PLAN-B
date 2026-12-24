@@ -11,9 +11,33 @@
     linear-gradient(180deg, #0d1a13, #09120d 72%);
 }
 .labHeader {
+  position: relative;
+  padding-top: 48px;
   max-width: 1500px;
   margin: 0 auto 22px;
   text-align: center;
+}
+
+.labBrand {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #e6d5aa;
+  font: 700 13px/1 Arial, sans-serif;
+  letter-spacing: .12em;
+  text-decoration: none;
+}
+.labBrand span {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #d8bd82;
+  color: #d8bd82;
+  font: 17px Georgia, serif;
 }
 .backLink {
   display: inline-block;

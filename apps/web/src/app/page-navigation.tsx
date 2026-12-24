@@ -15,7 +15,7 @@ const pageNames: Record<string, string> = {
 export default function PageNavigation() {
   const pathname = usePathname();
   const router = useRouter();
-  if (!pathname || pathname === "/" || pathname === "/account" || pathname === "/play" || pathname.startsWith("/admin")) return null;
+  if (!pathname || pathname === "/" || pathname === "/account" || pathname === "/play" || pathname === "/draw" || pathname === "/results" || pathname === "/nft" || pathname.startsWith("/admin")) return null;
 
   function goBack() {
     const state = window.history.state as { idx?: number } | null;
@@ -31,7 +31,7 @@ export default function PageNavigation() {
       <button type="button" onClick={goBack} className="lc-page-back">
         <span aria-hidden="true">←</span><span>返回上一頁</span>
       </button>
-      <span className="lc-page-current">{pageNames[pathname] ?? "LUCKYCHAIN"}</span>
+      <span className="lc-page-current">{pageNames[pathname] ?? "Luckychain"}</span>
       <Link href="/" className="lc-page-home"><span aria-hidden="true">⌂</span><span>首頁</span></Link>
       <WalletIdentity compact />
     </div>

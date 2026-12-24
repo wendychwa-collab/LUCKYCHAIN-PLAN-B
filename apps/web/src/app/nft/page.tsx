@@ -11,7 +11,7 @@ export default function NftExchangePage() {
   return (
     <main className="nft-page">
       <header className="nft-header">
-        <a className="nft-brand" href="/"><span>台</span> 台灣六合彩</a>
+        <a className="nft-brand" href="/"><span>L</span> Luckychain</a>
         <nav aria-label="主導航">
           <a href="/">首頁</a><a href="/play">參與中心</a><a href="/results">歷史開獎</a><a href="/account">用戶中心</a><a className="active" href="/nft">NFT 兌換專場</a>
         </nav>
@@ -75,7 +75,7 @@ export default function NftExchangePage() {
         </div>
         <p className="nft-footnote">安全提醒：請勿向任何人提供錢包助記詞或私鑰。正式兌換只會透過本站公告的流程進行。</p>
       </section>
-      <footer className="nft-footer"><span>© 台灣六合彩</span><a href="/account">前往用戶中心 ↗</a></footer>
+      <footer className="nft-footer"><span>© Luckychain</span><a href="/account">前往用戶中心 ↗</a></footer>
     </main>
   );
 }

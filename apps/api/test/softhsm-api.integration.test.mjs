@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHmac } from "node:crypto";
 
 test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", { skip: process.env.RUN_SOFTHSM_INTEGRATION !== "1" }, async () => {
   const apiDir = fileURLToPath(new URL("..", import.meta.url));
@@ -38,7 +39,12 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     PKCS11_KEY_ID: "01",
     QUEUE_DIR: queueDir,
     RELEASED_DIR: releasedDir,
-    PLANB_ADMIN_TOKEN: "planb-test-owner-token-0123456789-abcd"
+    PLANB_ADMIN_TOKEN: "planb-test-owner-token-0123456789-abcd",
+    PLANB_ADMIN_AUTH_FILE: join(root, "admin-auth.json"),
+    PLANB_OWNER_USERNAME: "planb-api-test-owner",
+    PLANB_OWNER_INITIAL_PASSWORD: "Initial-Owner-Password-2026!",
+    PLANB_OWNER_DISPLAY_NAME: "PLAN B API Test Owner",
+    PLANB_ADMIN_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64url")
   };
 
   const run = (command, args, options = {}) => {
@@ -46,6 +52,47 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     if (result.status !== 0) throw new Error((result.stderr || result.stdout || "Command failed") + " (" + command + ")");
     return result.stdout;
   };
+
+  async function createOwnerCookie() {
+    await fetch(base + "/api/v1/admin/bootstrap/status");
+    const login = await fetch(base + "/api/v1/admin/auth/login", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "planb-api-test-owner", password: "Initial-Owner-Password-2026!" })
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    const changed = await fetch(base + "/api/v1/admin/auth/change-password", {
+      method: "POST", headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ currentPassword: "Initial-Owner-Password-2026!", newPassword: "New-Strong-Owner-Password-2026!" })
+    });
+    assert.equal(changed.status, 200);
+    const enrolled = await fetch(base + "/api/v1/admin/auth/mfa/enroll", {
+      method: "POST", headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ label: "CI SoftHSM Owner authenticator" })
+    });
+    assert.equal(enrolled.status, 200);
+    const factor = await enrolled.json();
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let bits = 0, current = 0;
+    const bytes = [];
+    for (const char of factor.secret) {
+      current = (current << 5) | alphabet.indexOf(char);
+      bits += 5;
+      if (bits >= 8) { bytes.push((current >>> (bits - 8)) & 255); bits -= 8; }
+    }
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+    const digest = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
+    const offset = digest[digest.length - 1] & 15;
+    const binary = ((digest[offset] & 127) << 24) | ((digest[offset + 1] & 255) << 16) | ((digest[offset + 2] & 255) << 8) | (digest[offset + 3] & 255);
+    const code = String(binary % 1_000_000).padStart(6, "0");
+    const verified = await fetch(base + "/api/v1/admin/auth/mfa/verify", {
+      method: "POST", headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ factorId: factor.factorId, code })
+    });
+    assert.equal(verified.status, 200);
+    return cookie;
+  }
 
   try {
     run("bash", ["scripts/provision-softhsm.sh"]);
@@ -108,10 +155,11 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
       health = await response.json();
     }
     assert.equal(health.cryptoWorker, "running", "Managed Worker did not reach running state. Health: " + JSON.stringify(health) + ". Diagnostics: " + apiOutput);
+    const ownerCookie = await createOwnerCookie();
 
     const submit = await fetch(base + "/api/draws", {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+      headers: { "content-type": "application/json", cookie: ownerCookie },
       body: JSON.stringify({ manifest })
     });
     assert.equal(submit.status, 201, "API rejected signed manifest: " + await submit.text() + ". Diagnostics: " + apiOutput);
@@ -127,7 +175,7 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     assert.deepEqual(completed.mainNumbers, [3, 8, 16, 22, 31, 45]);
     assert.equal(completed.specialNumber, 19);
 
-    const confirm = await fetch(base + "/api/draws/20261229/complete", { method: "POST", headers: { authorization: "Bearer planb-test-owner-token-0123456789-abcd" } });
+    const confirm = await fetch(base + "/api/draws/20261229/complete", { method: "POST", headers: { cookie: ownerCookie } });
     assert.equal(confirm.status, 200);
     assert.equal((await confirm.json()).status, "completed");
 

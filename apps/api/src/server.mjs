@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile, link, unlink, rename, appendFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID, timingSafeEqual, createHash } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import * as openpgp from "openpgp";
 import { PROJECT_ID, calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
 import { handleAdminAuthRoute, authorizeAdminSession, recordAdminAudit } from "./admin-auth.mjs";
@@ -24,7 +24,7 @@ const READ_RATE_MAX = Math.max(30, Number(process.env.READ_RATE_MAX || 300));
 const WRITE_RATE_MAX = Math.max(3, Number(process.env.WRITE_RATE_MAX || 10));
 const publicKeyFile = process.env.OWNER_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.OWNER_PUBLIC_KEY_FILE) : "";
 const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE) : "";
-const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [], tickets: [], settlements: [] };
+const defaultState = { settings: { brandName: "Luckychain", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [], tickets: [], settlements: [], paymentQuotes: [] };
 const postgresStore = process.env.DATABASE_URL
   ? await createPostgresStore({ legacyStatePath: dataFile, defaultState })
   : null;
@@ -47,11 +47,11 @@ function withMutationLock(task) {
 async function load() {
   if (postgresStore) {
     const parsed = await postgresStore.loadState();
-    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [], tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [], settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [] };
+    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [], tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [], settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [], paymentQuotes: Array.isArray(parsed.paymentQuotes) ? parsed.paymentQuotes : [] };
   }
   try {
     const parsed = JSON.parse(await readFile(dataFile, "utf8"));
-    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [], tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [], settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [] };
+    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [], tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [], settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [], paymentQuotes: Array.isArray(parsed.paymentQuotes) ? parsed.paymentQuotes : [] };
   } catch (error) {
     if (error?.code === "ENOENT") return structuredClone(defaultState);
     throw error;
@@ -147,18 +147,6 @@ async function body(req) {
   }
   try { return raw ? JSON.parse(raw) : {}; }
   catch { throw Object.assign(new Error("Request body must be valid JSON"), { statusCode: 400 }); }
-}
-function adminAuthError(req) {
-  const expected = process.env.PLANB_ADMIN_TOKEN || "";
-  if (Buffer.byteLength(expected, "utf8") < 32) return { status: 503, error: "PLANB_ADMIN_TOKEN must contain at least 32 bytes; administrative writes are disabled" };
-  const header = String(req.headers.authorization || "");
-  const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
-  const expectedBytes = Buffer.from(expected);
-  const suppliedBytes = Buffer.from(supplied);
-  if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
-    return { status: 401, error: "Owner API authorization is required" };
-  }
-  return null;
 }
 async function ownerPublicKey() {
   if (process.env.OWNER_PUBLIC_KEY_ARMORED) return process.env.OWNER_PUBLIC_KEY_ARMORED;
@@ -288,13 +276,8 @@ async function verifyTestnetPayment(input) {
   const txHash = String(input.txHash || "").trim();
   const wallet = String(input.wallet || "").trim();
   if (!TX_HASH.test(txHash) || !EVM_ADDRESS.test(wallet)) throw Object.assign(new Error("Transaction hash or wallet address is invalid"), { statusCode: 400 });
-  if (!Array.isArray(input.mainNumbers) || input.mainNumbers.length !== 6 ||
-      input.mainNumbers.some((n) => !Number.isInteger(n) || n < 1 || n > 49) ||
-      new Set(input.mainNumbers).size !== 6 ||
-      !Number.isInteger(input.specialNumber) || input.specialNumber < 1 || input.specialNumber > 49 ||
-      input.mainNumbers.includes(input.specialNumber)) {
-    throw Object.assign(new Error("A ticket must contain six unique main numbers and one different special number"), { statusCode: 400 });
-  }
+  const expectedAmountWei = BigInt(String(input.expectedAmountWei || TICKET_PRICE_WEI.toString()));
+  if (expectedAmountWei <= 0n) throw Object.assign(new Error("Payment quote amount is invalid"), { statusCode: 400 });
   const networkChainId = await rpc("eth_chainId");
   if (BigInt(networkChainId) !== 97n) throw Object.assign(new Error("Configured RPC endpoint is not BNB Testnet; payment rejected"), { statusCode: 503 });
   const [tx, receipt] = await Promise.all([
@@ -304,14 +287,14 @@ async function verifyTestnetPayment(input) {
   if (!tx || !receipt) throw Object.assign(new Error("Transaction is not yet visible on BNB Testnet"), { statusCode: 409 });
   if (String(tx.from || "").toLowerCase() !== wallet.toLowerCase()) throw Object.assign(new Error("Transaction sender does not match the submitted wallet"), { statusCode: 400 });
   if (String(tx.to || "").toLowerCase() !== config.paymentAddress.toLowerCase()) throw Object.assign(new Error("Transaction recipient does not match the configured testnet receiver"), { statusCode: 400 });
-  if (BigInt(tx.value || "0x0") !== TICKET_PRICE_WEI) throw Object.assign(new Error("Payment amount must be exactly 0.0001 tBNB per ticket"), { statusCode: 400 });
+  if (BigInt(tx.value || "0x0") !== expectedAmountWei) throw Object.assign(new Error("Payment amount does not match the confirmed order quote"), { statusCode: 400 });
   if (BigInt(receipt.status || "0x0") !== 1n) throw Object.assign(new Error("Testnet payment transaction failed"), { statusCode: 400 });
   const latestBlock = BigInt(await rpc("eth_blockNumber"));
   const receiptBlock = BigInt(receipt.blockNumber);
   if (latestBlock < receiptBlock || latestBlock - receiptBlock < 1n) {
     throw Object.assign(new Error("Payment needs at least one block confirmation"), { statusCode: 409 });
   }
-  return { txHash, wallet, paymentAddress: config.paymentAddress, chainId: TESTNET_CHAIN_ID, currency: "tBNB", amountWei: TICKET_PRICE_WEI.toString(), blockNumber: receiptBlock.toString() };
+  return { txHash, wallet, paymentAddress: config.paymentAddress, chainId: TESTNET_CHAIN_ID, currency: "tBNB", amountWei: expectedAmountWei.toString(), blockNumber: receiptBlock.toString() };
 }
 
 async function enqueueManifest(manifest) {
@@ -612,47 +595,124 @@ const server = createServer(async (req, res) => {
         pageSize: history.limit
       });
     }
-    if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/verify") {
+    if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/quote") {
       const input = await body(req);
-      // Reject unsupported networks before checking draw availability or transaction state.
-      // A BNB mainnet request is always a client validation error (400), even when no
-      // scheduled testnet round is currently accepting tickets.
-      if (Number(input.chainId) !== TESTNET_CHAIN_ID) {
-        return send(res, 400, { error: "Only BNB Testnet (Chain ID 97) is accepted" });
+      const wallet = String(input.wallet || "").trim();
+      if (Number(input.chainId) !== TESTNET_CHAIN_ID) return send(res, 400, { error: "Only BNB Testnet (Chain ID 97) is accepted" });
+      if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });
+      if (!Array.isArray(input.tickets) || input.tickets.length < 1 || input.tickets.length > 20) {
+        return send(res, 400, { error: "An order must contain between 1 and 20 ticket groups" });
       }
+      const ticketGroups = input.tickets.map((ticket) => {
+        const mainNumbers = ticket?.mainNumbers;
+        const specialNumber = ticket?.specialNumber;
+        if (!Array.isArray(mainNumbers) || mainNumbers.length !== 6 ||
+            mainNumbers.some((n) => !Number.isInteger(n) || n < 1 || n > 49) ||
+            new Set(mainNumbers).size !== 6 ||
+            !Number.isInteger(specialNumber) || specialNumber < 1 || specialNumber > 49 ||
+            mainNumbers.includes(specialNumber)) {
+          throw Object.assign(new Error("Each ticket must contain six unique main numbers and one different special number"), { statusCode: 400 });
+        }
+        return { mainNumbers: [...mainNumbers].sort((a,b) => a-b), specialNumber };
+      });
       return await withMutationLock(async () => {
-        const txHash = String(input.txHash || "").toLowerCase();
         const state = await load();
-        const existing = state.payments.find((payment) => payment.txHash === txHash);
-        if (existing) return send(res, 409, { error: "This transaction has already been used for a ticket", ticketId: existing.ticketId });
-        // Bind each paid ticket to the next scheduled round at purchase time.
-        // Never infer a round later from the current homepage display.
         const assignedDraw = state.draws
           .filter((draw) => draw.status === "scheduled")
-          .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0];
+          .sort((a,b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0];
         if (!assignedDraw) return send(res, 409, { error: "目前沒有可接受投注的已排定期數，請稍後再試。" });
         const activePrizeRule = postgresStore ? await postgresStore.getActivePrizeRule() : null;
         if (postgresStore && !activePrizeRule) {
-          return send(res, 503, { error: "尚未設定有效的一獎及二獎倍率；為避免投注後無法計算獎金，暫停接受新注單。" });
+          return send(res, 503, { error: "尚未設定有效的一獎及二獎倍率；暫停接受新注單。" });
         }
-        const verified = await verifyTestnetPayment(input);
-        const ticket = {
-          ticketId: randomUUID(),
-          round: assignedDraw.round,
-          drawScheduledAt: assignedDraw.scheduledAt,
-          mainNumbers: [...input.mainNumbers].sort((a, b) => a - b),
-          specialNumber: input.specialNumber,
-          payment: verified,
+        const config = testnetPaymentConfig();
+        if (!config) return send(res, 503, { error: "Testnet payment receiver is not configured" });
+        const quote = {
+          quoteId: randomUUID(),
+          wallet: wallet.toLowerCase(),
+          chainId: TESTNET_CHAIN_ID,
+          paymentAddress: config.paymentAddress,
+          currency: "tBNB",
+          unitPriceWei: TICKET_PRICE_WEI.toString(),
+          totalAmountWei: (TICKET_PRICE_WEI * BigInt(ticketGroups.length)).toString(),
+          ticketGroups,
+          draw: { round: assignedDraw.round, scheduledAt: assignedDraw.scheduledAt },
           oddsSnapshot: activePrizeRule?.rulePayload || { status: "payout-odds-not-configured", lockedAtPurchase: true },
           prizeRuleVersion: activePrizeRule?.version ?? null,
           rulesVersion: "planb-draw-rules-v1",
           createdAt: new Date().toISOString(),
-          status: "testnet-paid"
+          expiresAt: Date.now() + 5 * 60 * 1000,
+          usedAt: null
         };
-        state.payments.unshift({ txHash: verified.txHash.toLowerCase(), ticketId: ticket.ticketId, wallet: verified.wallet.toLowerCase(), createdAt: ticket.createdAt });
-        state.tickets.unshift(ticket);
+        state.paymentQuotes = (state.paymentQuotes || []).filter(item => item.expiresAt > Date.now() || item.usedAt);
+        state.paymentQuotes.unshift(quote);
+        state.paymentQuotes = state.paymentQuotes.slice(0, 1000);
         await save(state);
-        return send(res, 201, ticket);
+        return send(res, 201, {
+          quoteId: quote.quoteId, wallet: quote.wallet, chainId: quote.chainId,
+          paymentAddress: quote.paymentAddress, currency: quote.currency,
+          unitPriceWei: quote.unitPriceWei, totalAmountWei: quote.totalAmountWei,
+          ticketCount: quote.ticketGroups.length, tickets: quote.ticketGroups,
+          draw: quote.draw, prizeRuleVersion: quote.prizeRuleVersion,
+          oddsSnapshot: quote.oddsSnapshot, expiresAt: quote.expiresAt
+        });
+      });
+    }
+    if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/verify") {
+      const input = await body(req);
+      if (Number(input.chainId) !== TESTNET_CHAIN_ID) return send(res, 400, { error: "Only BNB Testnet (Chain ID 97) is accepted" });
+      return await withMutationLock(async () => {
+        const txHash = String(input.txHash || "").toLowerCase();
+        const wallet = String(input.wallet || "").trim().toLowerCase();
+        const state = await load();
+        const existing = state.payments.find((payment) => payment.txHash === txHash);
+        if (existing) return send(res, 409, { error: "This transaction has already been used for an order", ticketIds: existing.ticketIds || [existing.ticketId].filter(Boolean) });
+        const quote = (state.paymentQuotes || []).find(item => item.quoteId === String(input.quoteId || ""));
+        if (!quote || quote.usedAt || quote.expiresAt <= Date.now()) return send(res, 409, { error: "Order quote is missing, expired, or already used. Please create a new order." });
+        if (quote.wallet !== wallet) return send(res, 403, { error: "Order quote belongs to a different wallet" });
+        if (quote.chainId !== TESTNET_CHAIN_ID || !Array.isArray(quote.ticketGroups) || quote.ticketGroups.length < 1 || quote.ticketGroups.length > 20) {
+          return send(res, 400, { error: "Order quote is invalid" });
+        }
+        const verified = await verifyTestnetPayment({ ...input, expectedAmountWei: quote.totalAmountWei });
+        const now = new Date().toISOString();
+        const ticketIds = [];
+        const newTickets = quote.ticketGroups.map(group => {
+          const ticket = {
+            ticketId: randomUUID(),
+            round: quote.draw.round,
+            drawScheduledAt: quote.draw.scheduledAt,
+            mainNumbers: [...group.mainNumbers],
+            specialNumber: group.specialNumber,
+            payment: {
+              ...verified,
+              amountWei: quote.unitPriceWei,
+              totalAmountWei: quote.totalAmountWei,
+              quoteId: quote.quoteId,
+              ticketCount: quote.ticketGroups.length
+            },
+            oddsSnapshot: quote.oddsSnapshot,
+            prizeRuleVersion: quote.prizeRuleVersion,
+            rulesVersion: quote.rulesVersion,
+            createdAt: now,
+            status: "testnet-paid"
+          };
+          ticketIds.push(ticket.ticketId);
+          return ticket;
+        });
+        quote.usedAt = now;
+        quote.txHash = verified.txHash.toLowerCase();
+        state.payments.unshift({
+          txHash: verified.txHash.toLowerCase(),
+          ticketId: ticketIds[0],
+          ticketIds,
+          wallet: verified.wallet.toLowerCase(),
+          amountWei: quote.totalAmountWei,
+          quoteId: quote.quoteId,
+          createdAt: now
+        });
+        state.tickets.unshift(...newTickets);
+        await save(state);
+        return send(res, 201, { tickets: newTickets, ticketIds, ticketCount: newTickets.length, payment: { ...verified, amountWei: quote.totalAmountWei, quoteId: quote.quoteId } });
       });
     }
     if (req.method === "GET" && url.pathname === "/api/crypto/public-key") {
@@ -664,8 +724,8 @@ const server = createServer(async (req, res) => {
       return send(res, 200, state.settings);
     }
     if (req.method === "PUT" && url.pathname === "/api/settings") {
-      const authError = adminAuthError(req);
-      if (authError) return send(res, authError.status, { error: authError.error });
+      const authorization = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!authorization.ok) return send(res, authorization.status, { error: authorization.message });
       const input = await body(req);
       return await withMutationLock(async () => {
         const state = await load();
@@ -727,16 +787,16 @@ const server = createServer(async (req, res) => {
       return send(res, 200, selected);
     }
     if (req.method === "POST" && url.pathname === "/api/draws") {
-      const authError = adminAuthError(req);
-      if (authError) return send(res, authError.status, { error: authError.error });
+      const authorization = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!authorization.ok) return send(res, authorization.status, { error: authorization.message });
       const input = await body(req);
       if (!input.manifest) return send(res, 400, { error: "必须提交 OWNER 签名的加密 manifest；API 不再接收明文开奖号码" });
       const draw = await withMutationLock(() => enqueueManifest(input.manifest));
       return send(res, 201, draw);
     }
     if (req.method === "POST" && url.pathname.startsWith("/api/draws/") && url.pathname.endsWith("/complete")) {
-      const authError = adminAuthError(req);
-      if (authError) return send(res, authError.status, { error: authError.error });
+      const authorization = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!authorization.ok) return send(res, authorization.status, { error: authorization.message });
       const round = decodeURIComponent(url.pathname.split("/")[3] || "");
       return await withMutationLock(async () => {
         const state = await load();

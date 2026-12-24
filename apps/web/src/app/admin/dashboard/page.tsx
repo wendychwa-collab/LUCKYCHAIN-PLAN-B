@@ -68,7 +68,7 @@ export default function AdminDashboardPage() {
     <main className="admin-shell">
       <div className="admin-backdrop" />
       <header className="admin-topbar">
-        <Link href="/" className="admin-brand"><span className="admin-brand-mark">台</span><span>台灣六合彩<small>OPERATIONS CONSOLE</small></span></Link>
+        <Link href="/" className="admin-brand"><span className="admin-brand-mark">L</span><span>Luckychain<small>OPERATIONS CONSOLE</small></span></Link>
         <div className="admin-top-meta"><span className="admin-secure-dot" /> RESTRICTED ADMIN AREA <span className="admin-preview-tag">LIVE API</span></div>
         <AdminLogoutButton/>
       </header>
@@ -133,7 +133,7 @@ export default function AdminDashboardPage() {
           </>
         )}
       </section>
-      <footer className="admin-footer"><span>TAIWAN LOTTO · ADMIN CONSOLE</span><Link href="/admin/login">管理員入口</Link><span>所有管理操作均須經 API 授權</span></footer>
+      <footer className="admin-footer"><span>Luckychain · ADMIN CONSOLE</span><Link href="/admin/login">管理員入口</Link><span>所有管理操作均須經 API 授權</span></footer>
     </main>
   );
 }

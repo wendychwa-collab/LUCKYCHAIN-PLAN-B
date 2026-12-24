@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { reconcileTicket } from "./settlement.mjs";
+import { DRAW_RULES_VERSION, reconcileTicket } from "./settlement.mjs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -121,6 +121,55 @@ export async function createPostgresStore({
           [String(draw.round), draw.scheduledAt, draw.status === "completed" ? "released" : "scheduled", Number(draw.releaseVersion || 1)]
         );
         persistedRoundIds.add(String(draw.round));
+      }
+
+      // A single on-chain payment may fund multiple ticket rows. Keep transaction
+      // uniqueness in draw_payments rather than on draw_tickets.payment_tx_hash.
+      for (const payment of state.payments || []) {
+        const txHash = String(payment.txHash || "").toLowerCase();
+        if (!txHash) continue;
+        const ticketIds = Array.isArray(payment.ticketIds)
+          ? payment.ticketIds.map(String)
+          : payment.ticketId ? [String(payment.ticketId)] : [];
+        if (!ticketIds.length) continue;
+        const verifiedAt = Number.isFinite(Date.parse(payment.createdAt || payment.verifiedAt || ""))
+          ? new Date(payment.createdAt || payment.verifiedAt).toISOString()
+          : new Date().toISOString();
+        const paymentValues = [
+          txHash,
+          String(payment.wallet || "legacy-unbound").toLowerCase(),
+          Number(payment.chainId || 97),
+          String(payment.amountWei || "0"),
+          String(payment.currency || "tBNB"),
+          payment.quoteId ? String(payment.quoteId) : null,
+          ticketIds,
+          verifiedAt
+        ];
+        const insertedPayment = await client.query(
+          `INSERT INTO draw_payments(
+            tx_hash,wallet_address,chain_id,amount_atomic,currency_code,quote_id,ticket_ids,verified_at,created_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)
+          ON CONFLICT (tx_hash) DO NOTHING RETURNING tx_hash`,
+          paymentValues
+        );
+        if (!insertedPayment.rowCount) {
+          const existingPayment = await client.query(
+            `SELECT wallet_address,chain_id,amount_atomic,currency_code,quote_id,ticket_ids
+             FROM draw_payments WHERE tx_hash = $1 FOR UPDATE`,
+            [txHash]
+          );
+          const row = existingPayment.rows[0];
+          const sameTicketIds = row && JSON.stringify(row.ticket_ids || []) === JSON.stringify(ticketIds);
+          if (!row ||
+              String(row.wallet_address).toLowerCase() !== paymentValues[1] ||
+              Number(row.chain_id) !== paymentValues[2] ||
+              String(row.amount_atomic) !== paymentValues[3] ||
+              String(row.currency_code) !== paymentValues[4] ||
+              (row.quote_id || null) !== paymentValues[5] ||
+              !sameTicketIds) {
+            throw new Error("Payment transaction hash is already bound to a different order; refusing partial ticket persistence");
+          }
+        }
       }
 
       for (const ticket of state.tickets || []) {
@@ -444,7 +493,7 @@ export async function createPostgresStore({
       );
       if (!release.rowCount) throw new Error("Cannot reconcile a draw without a persisted immutable release version");
       const ticketRows = await client.query(
-        "SELECT ticket_id,round_id,main_numbers,special_number,created_at,stake_atomic,currency_code,odds_snapshot,prize_rule_version FROM draw_tickets WHERE round_id = $1 ORDER BY created_at,ticket_id",
+        "SELECT ticket_id,round_id,main_numbers,special_number,created_at,stake_atomic,currency_code,odds_snapshot,rules_version,prize_rule_version FROM draw_tickets WHERE round_id = $1 ORDER BY created_at,ticket_id",
         [String(round)]
       );
       const stateResult = await client.query("SELECT state FROM planb_app_state WHERE singleton = TRUE FOR UPDATE");
@@ -464,7 +513,7 @@ export async function createPostgresStore({
           status: "completed",
           mainNumbers: releaseRecord.mainNumbers,
           specialNumber: releaseRecord.specialNumber
-        });
+        }, String(row.rules_version || DRAW_RULES_VERSION));
         const inserted = await client.query(
           `INSERT INTO ticket_reconciliations(
             id,ticket_id,round_id,release_id,release_version,rules_version,

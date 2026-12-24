@@ -149,3 +149,22 @@ footer p { max-width: 490px; line-height: 1.7; }
 .lc-wallet-check{display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#355d3d;color:#c9efce;font-size:10px}
 .lc-page-navigation .lc-wallet-identity{margin-left:auto}
 @media(max-width:480px){.lc-wallet-identity{gap:6px;padding:4px 7px;font-size:9px}.lc-wallet-signed-in{max-width:142px}.lc-wallet-user-copy strong{max-width:75px}.lc-wallet-avatar{width:25px;height:25px}}
+
+
+/* Unified Luckychain brand placement: the logo is always the first, left-aligned header item. */
+.lc-header > .lc-brand,
+.play-header > .portal-brand,
+.wallet-header > .wallet-brand,
+.nft-header > .nft-brand,
+.records-header > .portal-brand,
+.draw-topbar > .brand,
+.admin-topbar > .admin-brand {
+  order: 0;
+  flex: 0 0 auto;
+  margin-right: auto;
+  justify-self: start;
+  text-align: left;
+}
+.lc-header, .play-header, .wallet-header, .nft-header, .records-header, .draw-topbar, .admin-topbar {
+  align-items: center;
+}

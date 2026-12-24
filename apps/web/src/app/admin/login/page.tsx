@@ -134,7 +134,7 @@ export default function AdminLoginPage() {
     <main className="admin-shell">
       <div className="admin-backdrop" />
       <header className="admin-topbar">
-        <Link href="/" className="admin-brand"><span className="admin-brand-mark">台</span><span>台灣六合彩<small>OPERATIONS CONSOLE</small></span></Link>
+        <Link href="/" className="admin-brand"><span className="admin-brand-mark">L</span><span>Luckychain<small>OPERATIONS CONSOLE</small></span></Link>
         <div className="admin-top-meta"><span className="admin-secure-dot" /> ADMIN ACCESS <span className="admin-preview-tag">SECURE LOGIN</span></div>
       </header>
 
@@ -227,7 +227,7 @@ export default function AdminLoginPage() {
         </div>
       </section>
 
-      <footer className="admin-footer"><span>TAIWAN LOTTO · ADMIN CONSOLE</span><Link href="/">返回網站首頁 ↗</Link><span>未經授權不得操作正式營運資料</span></footer>
+      <footer className="admin-footer"><span>Luckychain · ADMIN CONSOLE</span><Link href="/">返回網站首頁 ↗</Link><span>未經授權不得操作正式營運資料</span></footer>
     </main>
   );
 }

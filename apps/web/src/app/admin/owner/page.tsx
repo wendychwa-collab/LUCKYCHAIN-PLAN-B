@@ -73,7 +73,7 @@ export default function AdminOwnerPage() {
     <main className="admin-shell">
       <div className="admin-backdrop" />
       <header className="admin-topbar">
-        <Link href="/" className="admin-brand"><span className="admin-brand-mark">台</span><span>台灣六合彩<small>OPERATIONS CONSOLE</small></span></Link>
+        <Link href="/" className="admin-brand"><span className="admin-brand-mark">L</span><span>Luckychain<small>OPERATIONS CONSOLE</small></span></Link>
         <div className="admin-top-meta">OWNER CONTROL <span className="admin-preview-tag">ROOT AUTHORITY</span></div>
         <AdminLogoutButton />
       </header>
@@ -110,7 +110,7 @@ export default function AdminOwnerPage() {
       </section>}
       {error && <div className="admin-dashboard-message admin-form-error" role="alert">{error}</div>}
       {notice && <div className="admin-dashboard-message admin-form-message" role="status">{notice}</div>}
-      <footer className="admin-footer"><span>TAIWAN LOTTO · OWNER CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>Owner 更換目前停用</span></footer>
+      <footer className="admin-footer"><span>Luckychain · OWNER CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>Owner 更換目前停用</span></footer>
     </main>
   );
 }

@@ -29,6 +29,25 @@ jobs:
       - run: node --check apps/api/src/server.mjs
       - run: npm test -w @luckychain/plan-b-api
 
+  softhsm-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install disposable SoftHSM test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y softhsm2 opensc
+      - name: Install Worker dependencies
+        run: npm install --workspace=apps/crypto-worker
+      - name: Run SoftHSM release, tamper, and restart-recovery integration
+        run: npm run test:softhsm -w @luckychain/plan-b-crypto-worker
+      - name: Syntax-check encrypted backup and restore utility
+        run: node --check apps/crypto-worker/scripts/softhsm-backup.mjs
+
   runner-diagnostic:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -59,3 +78,28 @@ jobs:
         run: bash -n deploy/planb-entrypoint.sh
       - name: Build API and Worker staging image
         run: docker build -f Dockerfile.planb -t plan-b-staging-ci .
+
+  release-package:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/commercial-test-readiness'
+    needs: [web-build, api-smoke, softhsm-worker, deployment-container]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Create source ZIP and SHA-256 checksum
+        run: |
+          mkdir -p dist
+          git archive --format=zip --prefix=LUCKYCHAIN-PLAN-B/ HEAD > dist/LUCKYCHAIN-PLAN-B-${GITHUB_SHA::12}.zip
+          cd dist
+          sha256sum *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LUCKYCHAIN-PLAN-B-source-${{ github.event.pull_request.head.sha }}
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

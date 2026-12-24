@@ -156,7 +156,7 @@ export default function AdminUsersPage() {
   return (
     <main className="admin-shell">
       <div className="admin-backdrop" />
-      <header className="admin-topbar"><Link href="/" className="admin-brand"><span className="admin-brand-mark">台</span><span>台灣六合彩<small>OPERATIONS CONSOLE</small></span></Link><div className="admin-top-meta">IDENTITY & ACCESS <span className="admin-preview-tag">RBAC</span></div><AdminLogoutButton/></header>
+      <header className="admin-topbar"><Link href="/" className="admin-brand"><span className="admin-brand-mark">L</span><span>Luckychain<small>OPERATIONS CONSOLE</small></span></Link><div className="admin-top-meta">IDENTITY & ACCESS <span className="admin-preview-tag">RBAC</span></div><AdminLogoutButton/></header>
       <section className="admin-intro"><div className="admin-eyebrow">CONTROL ROOM / ACCESS CONTROL</div><h1>管理員與權限</h1><p>檢視管理員帳號、有效 Session、MFA 綁定狀態，並調整管理角色。系統會阻止移除最後一位系統管理員。</p></section>
       <section className="admin-dashboard-panel">
         <div className="admin-dashboard-head"><div><span className="admin-card-kicker">INVITE ADMINISTRATOR</span><h2>建立管理員帳號</h2></div></div>
