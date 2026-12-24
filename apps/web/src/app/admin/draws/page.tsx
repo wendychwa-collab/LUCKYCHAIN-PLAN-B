@@ -406,6 +406,6 @@ export default function AdminDrawsPage() {
 
     {error && <div className="admin-dashboard-message admin-form-error" role="alert">{error}</div>}
     {notice && <div className="admin-dashboard-message admin-form-message" role="status">{notice}</div>}
-    <footer className="admin-footer"><span>TAIWAN LOTTO · SECURE DRAW</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>僅接受 PGP 簽名加密資料</span></footer>
+    <footer className="admin-footer"><span>LUCKYCHAIN · SECURE DRAW</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>僅接受 PGP 簽名加密資料</span></footer>
   </main>;
 }
