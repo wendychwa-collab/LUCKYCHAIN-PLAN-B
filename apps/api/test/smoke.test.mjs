@@ -145,6 +145,11 @@ test("health and PGP/brand settings", async () => {
     body: JSON.stringify({ brandName: "UNAUTHORIZED" })
   });
   assert.equal(unauthorized.status, 401);
+  const legacyTokenOnly = await fetch(base + "/api/settings", {
+    method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer planb-test-owner-token-0123456789-abcd" },
+    body: JSON.stringify({ brandName: "TOKEN-BYPASS-MUST-FAIL" })
+  });
+  assert.equal(legacyTokenOnly.status, 401, "Static bearer token must not authorize legacy administrative routes");
   const health = await fetch(base + "/health");
   const healthData = await health.json();
   assert.equal(healthData.mode, "signed-encrypted-draws");
