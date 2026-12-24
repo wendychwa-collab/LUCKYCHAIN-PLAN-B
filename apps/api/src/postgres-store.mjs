@@ -123,6 +123,36 @@ export async function createPostgresStore({
         persistedRoundIds.add(String(draw.round));
       }
 
+      // A single on-chain payment may fund multiple ticket rows. Keep transaction
+      // uniqueness in draw_payments rather than on draw_tickets.payment_tx_hash.
+      for (const payment of state.payments || []) {
+        const txHash = String(payment.txHash || "").toLowerCase();
+        if (!txHash) continue;
+        const ticketIds = Array.isArray(payment.ticketIds)
+          ? payment.ticketIds.map(String)
+          : payment.ticketId ? [String(payment.ticketId)] : [];
+        if (!ticketIds.length) continue;
+        const verifiedAt = Number.isFinite(Date.parse(payment.createdAt || payment.verifiedAt || ""))
+          ? new Date(payment.createdAt || payment.verifiedAt).toISOString()
+          : new Date().toISOString();
+        await client.query(
+          `INSERT INTO draw_payments(
+            tx_hash,wallet_address,chain_id,amount_atomic,currency_code,quote_id,ticket_ids,verified_at,created_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)
+          ON CONFLICT (tx_hash) DO NOTHING`,
+          [
+            txHash,
+            String(payment.wallet || "legacy-unbound").toLowerCase(),
+            Number(payment.chainId || 97),
+            String(payment.amountWei || "0"),
+            String(payment.currency || "tBNB"),
+            payment.quoteId ? String(payment.quoteId) : null,
+            ticketIds,
+            verifiedAt
+          ]
+        );
+      }
+
       for (const ticket of state.tickets || []) {
         const payment = ticket.payment || {};
         const ticketId = String(ticket.ticketId || "");
