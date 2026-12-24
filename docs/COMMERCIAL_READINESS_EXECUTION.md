@@ -39,6 +39,24 @@
 - QA contained synthetic draw/ticket/ledger rows; those rows must not be copied into main as production data.
 - The schema migration plan must be validated on QA, then compared against main without overwriting business data.
 
+## Work executed on this branch
+
+### Implemented in code (CI still pending)
+
+- `apps/web/src/app/play/page.tsx`: added a multi-group order builder, group removal, 20-group cap, and one-transfer checkout for the order.
+- `apps/api/src/server.mjs`: added `POST /api/v1/testnet/payments/quote`. It validates each group and binds a five-minute quote to the wallet, BNB Testnet, receiver, total wei, ticket groups, earliest scheduled draw, and the active prize-rule snapshot.
+- `apps/api/src/server.mjs`: changed payment confirmation to require a valid unused quote, matching wallet, unexpired quote, and exact quoted on-chain value. It creates all ticket records in one application-state save and rejects transaction-hash replay.
+- `apps/api/src/server.mjs`: removed the legacy static bearer-token admin authenticator. The legacy settings/draw mutation endpoints now require `authorizeAdminSession(... owner:true, requireFreshMfa:true)`.
+- `apps/api/test/smoke.test.mjs`: added quote coverage for one and twenty groups, total wei arithmetic, maximum group count, malformed number selections, wrong chain, and bearer-token rejection. The smoke harness bootstraps a disposable Owner and verifies TOTP MFA.
+- Root `README.md`: replaced the obsolete static-token/local-only description with the current testnet purchase, Owner/MFA, persistence, draw-security and acceptance boundaries.
+
+### CI feedback observed
+
+- An early CI run exposed a quote test expecting the later draw rather than the earliest scheduled draw; the assertion was corrected to the actual selection rule.
+- A subsequent CI run exposed an invalid `await` inside a non-async concurrent-test callback; the test was corrected to acquire the Owner cookie before starting concurrent requests.
+- Current head is `2fd1419ea44d6eef26288580ab94ef6a03c1234c`. Its GitHub Actions run is queued; no green result is claimed yet.
+- These changes have not been deployed to Render, and no real MetaMask/BNB Testnet payment has been made.
+
 ## Required implementation and acceptance gates
 
 1. Multi-selection UI: support a bounded set of ticket groups (maximum 20), each with six unique main numbers and a distinct special number; show exact group count and total testnet price.
