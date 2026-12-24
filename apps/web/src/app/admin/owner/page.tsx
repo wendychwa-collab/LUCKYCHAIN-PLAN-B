@@ -110,7 +110,7 @@ export default function AdminOwnerPage() {
       </section>}
       {error && <div className="admin-dashboard-message admin-form-error" role="alert">{error}</div>}
       {notice && <div className="admin-dashboard-message admin-form-message" role="status">{notice}</div>}
-      <footer className="admin-footer"><span>LUCKYCHAIN · OWNER CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>Owner 更換目前停用</span></footer>
+      <footer className="admin-footer"><span>Luckychain · OWNER CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>Owner 更換目前停用</span></footer>
     </main>
   );
 }
