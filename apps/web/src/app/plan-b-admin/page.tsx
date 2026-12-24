@@ -47,7 +47,7 @@ export default function PlanBAdminPage() {
   async function refresh(){
     try {
       const [s,d]=await Promise.all([fetch(API+"/api/settings",{cache:"no-store"}),fetch(API+"/api/draws",{cache:"no-store"})]);
-      if(s.ok){const v=await s.json();setBrand(v.brandName||"LUCKYCHAIN");setPublicKey(v.pgpPublicKey||"");setDrawTime(v.drawTime||"21:00");}
+      if(s.ok){const v=await s.json();setBrand("Luckychain");setPublicKey(v.pgpPublicKey||"");setDrawTime(v.drawTime||"21:00");}
       if(d.ok)setRecords(await d.json());
     } catch { setStatus("后台 API 尚未连接。"); }
   }
@@ -133,7 +133,7 @@ export default function PlanBAdminPage() {
   return <main style={{minHeight:"100vh",background:"#f2eee4",color:"#292319",padding:"40px 20px",fontFamily:"Arial,sans-serif"}}>
     <section style={{maxWidth:900,margin:"0 auto"}}>
       <a href="/" style={{color:"#806b42"}}>← 返回网站首页</a>
-      <p style={{letterSpacing:4,color:"#987b45",marginTop:28}}>LUCKYCHAIN · PLAN B TEST CONSOLE</p>
+      <p style={{letterSpacing:4,color:"#987b45",marginTop:28}}>Luckychain · ADMIN CONSOLE</p>
       <h1 style={{fontSize:34,margin:"8px 0"}}>OWNER 手动开奖后台</h1>
       <p style={{color:"#70695d"}}>免费测试版 · 不连接区块链 · 不需要钱包签名或 Remix。</p>
 
@@ -167,7 +167,7 @@ export default function PlanBAdminPage() {
         <label style={{display:"block",marginTop:16}}>六个平码</label><input style={inputStyle} value={main} onChange={e=>{setMain(e.target.value);setDecrypted(false)}}/>
         <label style={{display:"block",marginTop:16}}>前端自动开奖时间（按 GMT+8 选择）</label><input type="datetime-local" style={inputStyle} value={scheduledAt} onChange={e=>setScheduledAt(e.target.value)}/>
         <div style={{background:"#f1eadb",padding:16,borderRadius:8,marginTop:18,lineHeight:1.8}}>
-          <b>开奖结果预览</b><div>{brand||"LUCKYCHAIN"}｜第 {round||"—"} 期</div><div>平码：{main||"—"}｜特码：{special||"—"}</div>
+          <b>开奖结果预览</b><div>{"Luckychain"}｜第 {round||"—"} 期</div><div>平码：{main||"—"}｜特码：{special||"—"}</div>
           <div style={{fontSize:12,color:decrypted?"#436b3d":"#8a7040"}}>{decrypted?"PGP 解密已通过 · 请核对号码":"尚未完成 PGP 解密验证"}</div>
         </div>
         <button disabled={busy||!decrypted} onClick={createSchedule} style={{marginTop:18,padding:"14px 24px",background:"#8a7040",color:"#fff",border:0,borderRadius:8}}>确认并建立定时开奖计划</button>
