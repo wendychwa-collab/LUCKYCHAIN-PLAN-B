@@ -240,7 +240,7 @@ export default function PlayPage() {
           quote.chainId !== 97 || quote.paymentAddress?.toLowerCase() !== paymentConfig.paymentAddress.toLowerCase() ||
           quote.unitPriceWei !== paymentConfig.unitPriceWei || quote.ticketCount !== ticketGroups.length ||
           BigInt(quote.totalAmountWei || "0") !== BigInt(paymentConfig.unitPriceWei) * BigInt(ticketGroups.length) ||
-          !Number.isFinite(quote.expiresAt) || quote.expiresAt <= Math.floor(Date.now() / 1000)) {
+          !Number.isFinite(quote.expiresAt) || quote.expiresAt <= Date.now()) {
         throw new Error("伺服器訂單報價與目前錢包/付款設定不一致，已停止付款。");
       }
       setNotice("訂單預檢通過：" + quote.ticketCount + " 組；總額 " + (Number(quote.totalAmountWei) / 1e18).toFixed(6) + " tBNB。請在錢包確認付款。");
