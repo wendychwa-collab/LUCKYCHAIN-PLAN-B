@@ -213,7 +213,7 @@ export default function AccountPage() {
 
         <div className="wallet-security-note"><span>◇</span><p><strong>安全提示</strong> 本版本不要求助記詞、私鑰或簽名登入。錢包連接只用於識別公開地址、讀取鏈上餘額及查詢該地址的投注紀錄；所有付款仍須由錢包自行確認。</p></div>
       </section>
-      <footer className="wallet-footer"><span>© 台灣六合彩</span><a href="/">返回首頁</a></footer>
+      <footer className="wallet-footer"><span>© Luckychain</span><a href="/">返回首頁</a></footer>
     </main>
   );
 }
