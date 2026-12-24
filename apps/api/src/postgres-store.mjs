@@ -135,22 +135,41 @@ export async function createPostgresStore({
         const verifiedAt = Number.isFinite(Date.parse(payment.createdAt || payment.verifiedAt || ""))
           ? new Date(payment.createdAt || payment.verifiedAt).toISOString()
           : new Date().toISOString();
-        await client.query(
+        const paymentValues = [
+          txHash,
+          String(payment.wallet || "legacy-unbound").toLowerCase(),
+          Number(payment.chainId || 97),
+          String(payment.amountWei || "0"),
+          String(payment.currency || "tBNB"),
+          payment.quoteId ? String(payment.quoteId) : null,
+          ticketIds,
+          verifiedAt
+        ];
+        const insertedPayment = await client.query(
           `INSERT INTO draw_payments(
             tx_hash,wallet_address,chain_id,amount_atomic,currency_code,quote_id,ticket_ids,verified_at,created_at
           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)
-          ON CONFLICT (tx_hash) DO NOTHING`,
-          [
-            txHash,
-            String(payment.wallet || "legacy-unbound").toLowerCase(),
-            Number(payment.chainId || 97),
-            String(payment.amountWei || "0"),
-            String(payment.currency || "tBNB"),
-            payment.quoteId ? String(payment.quoteId) : null,
-            ticketIds,
-            verifiedAt
-          ]
+          ON CONFLICT (tx_hash) DO NOTHING RETURNING tx_hash`,
+          paymentValues
         );
+        if (!insertedPayment.rowCount) {
+          const existingPayment = await client.query(
+            `SELECT wallet_address,chain_id,amount_atomic,currency_code,quote_id,ticket_ids
+             FROM draw_payments WHERE tx_hash = $1 FOR UPDATE`,
+            [txHash]
+          );
+          const row = existingPayment.rows[0];
+          const sameTicketIds = row && JSON.stringify(row.ticket_ids || []) === JSON.stringify(ticketIds);
+          if (!row ||
+              String(row.wallet_address).toLowerCase() !== paymentValues[1] ||
+              Number(row.chain_id) !== paymentValues[2] ||
+              String(row.amount_atomic) !== paymentValues[3] ||
+              String(row.currency_code) !== paymentValues[4] ||
+              (row.quote_id || null) !== paymentValues[5] ||
+              !sameTicketIds) {
+            throw new Error("Payment transaction hash is already bound to a different order; refusing partial ticket persistence");
+          }
+        }
       }
 
       for (const ticket of state.tickets || []) {
