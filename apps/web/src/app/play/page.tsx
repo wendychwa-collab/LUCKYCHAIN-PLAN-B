@@ -217,7 +217,7 @@ export default function PlayPage() {
       const quote = quotePayload as PaymentQuote;
       if (!quote.quoteId || quote.wallet?.toLowerCase() !== connectedAddress.toLowerCase() ||
           quote.chainId !== 97 || quote.paymentAddress?.toLowerCase() !== paymentConfig.paymentAddress.toLowerCase() ||
-          BigInt(quote.totalAmountWei || "0") <= 0n || quote.ticketCount !== ticketGroups.length) {
+          BigInt(quote.totalAmountWei || "0") <= BigInt("0") || quote.ticketCount !== ticketGroups.length) {
         throw new Error("伺服器訂單報價與目前錢包/付款設定不一致，已停止付款。");
       }
       setNotice("訂單預檢通過：" + quote.ticketCount + " 組；總額 " + (Number(quote.totalAmountWei) / 1e18).toFixed(6) + " tBNB。請在錢包確認付款。");
