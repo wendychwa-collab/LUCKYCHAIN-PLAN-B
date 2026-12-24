@@ -40,6 +40,26 @@ The API integration test creates disposable test keys and a temporary SoftHSM to
 
 Test PINs and generated keys are disposable. Never reuse them.
 
+## Encrypted backup and restore
+
+The backup utility stores an AES-256-GCM encrypted archive in the Neon `softhsm_backup` singleton. It includes the SoftHSM token, SoftHSM configuration, key directory, application JSON state, Owner/admin-auth state, and any present queue/release/audit files. The archive SHA-256, key fingerprint, file manifest, and manifest version are recorded alongside the ciphertext.
+
+Only run `save` after the source instance's required files are accessible and a consistent snapshot can be taken. The utility intentionally refuses to create a partial backup when required files are missing.
+
+```bash
+SOFTHSM_BACKUP_KEY='<32-byte-hex-secret-from-secret-manager>' \
+  node apps/crypto-worker/scripts/softhsm-backup.mjs save /var/data
+```
+
+Restore only into a new, empty, isolated recovery directory. The script refuses to overwrite any existing token, key, state, queue, release, or audit path. It verifies the configured backup-key fingerprint, AES-GCM authentication tag, archive SHA-256, and the restored file manifest before returning success.
+
+```bash
+SOFTHSM_BACKUP_KEY='<same-32-byte-hex-secret-from-secret-manager>' \
+  node apps/crypto-worker/scripts/softhsm-backup.mjs restore /mnt/planb-recovery
+```
+
+A successful script exit is not by itself a disaster-recovery acceptance. Independently verify the restored token can perform the required private-key operation, the OWNER public-key fingerprint matches, admin login/MFA works, the queue is recoverable, and API/Worker release records agree. Never restore over the old live instance.
+
 ## Required runtime configuration
 
 - `START_CRYPTO_WORKER=true`
