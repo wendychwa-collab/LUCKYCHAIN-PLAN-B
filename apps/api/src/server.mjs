@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile, link, unlink, rename, appendFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID, timingSafeEqual, createHash } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import * as openpgp from "openpgp";
 import { PROJECT_ID, calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
 import { handleAdminAuthRoute, authorizeAdminSession, recordAdminAudit } from "./admin-auth.mjs";
@@ -147,18 +147,6 @@ async function body(req) {
   }
   try { return raw ? JSON.parse(raw) : {}; }
   catch { throw Object.assign(new Error("Request body must be valid JSON"), { statusCode: 400 }); }
-}
-function adminAuthError(req) {
-  const expected = process.env.PLANB_ADMIN_TOKEN || "";
-  if (Buffer.byteLength(expected, "utf8") < 32) return { status: 503, error: "PLANB_ADMIN_TOKEN must contain at least 32 bytes; administrative writes are disabled" };
-  const header = String(req.headers.authorization || "");
-  const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
-  const expectedBytes = Buffer.from(expected);
-  const suppliedBytes = Buffer.from(supplied);
-  if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
-    return { status: 401, error: "Owner API authorization is required" };
-  }
-  return null;
 }
 async function ownerPublicKey() {
   if (process.env.OWNER_PUBLIC_KEY_ARMORED) return process.env.OWNER_PUBLIC_KEY_ARMORED;
