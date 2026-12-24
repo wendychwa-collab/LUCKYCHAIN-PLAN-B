@@ -85,7 +85,7 @@ export default function PlayPage() {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || `付款服務暫時無法連線（HTTP ${response.status}），請稍後重試。`);
       const data = payload as PaymentConfig;
-      if (data.chainId !== 97 || data.currency !== "tBNB" || !/^0x[a-fA-F0-9]{40}$/.test(data.paymentAddress) || !/^\\d+$/.test(data.unitPriceWei)) {
+      if (data.chainId !== 97 || data.currency !== "tBNB" || !/^0x[a-fA-F0-9]{40}$/.test(data.paymentAddress) || !/^[0-9]+$/.test(data.unitPriceWei)) {
         throw new Error("測試網付款設定不完整或無效，已停止付款。");
       }
       setPaymentConfig(data);
