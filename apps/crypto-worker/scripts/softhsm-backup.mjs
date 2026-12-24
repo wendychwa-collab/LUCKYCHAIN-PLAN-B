@@ -126,7 +126,7 @@ try {
     const cipher = createCipheriv("aes-256-gcm", key, iv);
     const ciphertext = Buffer.concat([cipher.update(archive), cipher.final()]);
     const authTag = cipher.getAuthTag();
-    await store.pool.query(
+    await store.query(
       `INSERT INTO softhsm_backup(singleton,ciphertext,iv,auth_tag,key_fingerprint,archive_sha256,file_manifest,manifest_version)
        VALUES (TRUE,$1,$2,$3,$4,$5,$6::jsonb,2)
        ON CONFLICT (singleton) DO UPDATE SET
