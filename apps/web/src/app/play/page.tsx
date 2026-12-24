@@ -273,7 +273,7 @@ export default function PlayPage() {
 
   return <main className="play-page">
     <header className="play-header">
-      <a className="portal-brand" href="/"><span className="portal-logo">鏈</span><span>區塊鏈六合彩<small>每日開獎 · 公開紀錄</small></span></a>
+      <a className="portal-brand" href="/"><span className="portal-logo">L</span><span>Luckychain<small>DAILY DRAW · PUBLIC RECORD</small></span></a>
       <nav><a href="/">首頁</a><a className="on" href="/play">參與中心</a><a href="/draw">開獎體驗</a><a href="/results">歷史開獎</a><a href="/account">用戶中心</a></nav>
       <WalletIdentity compact />
     </header>
