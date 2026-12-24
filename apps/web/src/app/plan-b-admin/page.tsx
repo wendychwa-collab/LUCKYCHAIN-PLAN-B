@@ -28,7 +28,7 @@ function bytesToHex(bytes: Uint8Array): string {
 
 
 export default function PlanBAdminPage() {
-  const [brand,setBrand]=useState("LUCKYCHAIN");
+  const [brand,setBrand]=useState("Luckychain");
   const [adminToken,setAdminToken]=useState("");
   const [publicKey,setPublicKey]=useState("");
   const [ciphertext,setCiphertext]=useState("");
