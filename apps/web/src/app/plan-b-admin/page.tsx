@@ -132,7 +132,7 @@ export default function PlanBAdminPage() {
 
   return <main style={{minHeight:"100vh",background:"#f2eee4",color:"#292319",padding:"40px 20px",fontFamily:"Arial,sans-serif"}}>
     <section style={{maxWidth:900,margin:"0 auto"}}>
-      <a href="/" style={{color:"#806b42"}}>← 返回网站首页</a>
+      <a href="/" style={{display:"inline-flex",alignItems:"center",gap:10,color:"#806b42",fontWeight:800,letterSpacing:2,textDecoration:"none"}}><span style={{width:34,height:34,border:"1px solid #987b45",display:"grid",placeItems:"center",fontFamily:"Georgia",fontSize:17}}>L</span><span>Luckychain</span></a>
       <p style={{letterSpacing:4,color:"#987b45",marginTop:28}}>Luckychain · ADMIN CONSOLE</p>
       <h1 style={{fontSize:34,margin:"8px 0"}}>OWNER 手动开奖后台</h1>
       <p style={{color:"#70695d"}}>免费测试版 · 不连接区块链 · 不需要钱包签名或 Remix。</p>
