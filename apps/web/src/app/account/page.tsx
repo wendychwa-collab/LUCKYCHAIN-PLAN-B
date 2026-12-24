@@ -127,7 +127,7 @@ export default function AccountPage() {
   return (
     <main className="wallet-account">
       <header className="wallet-header">
-        <a href="/" className="wallet-brand"><span>台</span> 台灣六合彩</a>
+        <a href="/" className="wallet-brand"><span>L</span> Luckychain</a>
         <nav className="wallet-main-nav"><a href="/">首頁</a><a href="/play">參與中心</a><a href="/results">歷史開獎</a><a href="/nft">NFT 兌換專場</a></nav>
         <WalletIdentity compact />
       </header>
