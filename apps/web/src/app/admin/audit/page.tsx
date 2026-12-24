@@ -63,7 +63,7 @@ export default function AdminAuditPage() {
         <div className="admin-audit-pagination"><button className="admin-small-button" disabled={offset === 0 || loading} onClick={() => void load(Math.max(0, offset - 50), source)}>上一頁</button><span>{total === 0 ? 0 : offset + 1}–{Math.min(offset + events.length, total)} / {total}</span><button className="admin-small-button" disabled={offset + 50 >= total || loading} onClick={() => void load(offset + 50, source)}>下一頁</button></div>
       </section>
       {error && <div className="admin-dashboard-message admin-form-error" role="alert">{error}</div>}
-      <footer className="admin-footer"><span>LUCKYCHAIN · ADMIN CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>紀錄由後端 API 提供，管理介面不提供刪除功能</span></footer>
+      <footer className="admin-footer"><span>Luckychain · ADMIN CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>紀錄由後端 API 提供，管理介面不提供刪除功能</span></footer>
     </main>
   );
 }
