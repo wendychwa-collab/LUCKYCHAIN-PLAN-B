@@ -227,7 +227,7 @@ export default function AdminLoginPage() {
         </div>
       </section>
 
-      <footer className="admin-footer"><span>LUCKYCHAIN · ADMIN CONSOLE</span><Link href="/">返回網站首頁 ↗</Link><span>未經授權不得操作正式營運資料</span></footer>
+      <footer className="admin-footer"><span>Luckychain · ADMIN CONSOLE</span><Link href="/">返回網站首頁 ↗</Link><span>未經授權不得操作正式營運資料</span></footer>
     </main>
   );
 }
