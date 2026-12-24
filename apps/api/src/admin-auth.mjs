@@ -60,11 +60,17 @@ function emptyState() {
 async function loadState() {
   const pool = await authPool();
   if (pool) {
-    const result = await pool.query("SELECT state FROM planb_admin_auth_state WHERE singleton = TRUE");
+    const result = await pool.query("SELECT state,source_sha256 FROM planb_admin_auth_state WHERE singleton = TRUE");
     if (result.rowCount) {
       const state = normalizeState(result.rows[0].state || {});
-      // Keep a protected local mirror for the encrypted disaster-recovery archive.
-      await writeStateFile(state).catch(error => console.error("PLAN B admin-auth mirror write failed:", error?.code || "unknown"));
+      // Keep a protected local mirror for the encrypted disaster-recovery archive,
+      // but only rewrite it when missing or stale.
+      let mirrorMatches = false;
+      try { mirrorMatches = sha(await readFile(stateFile, "utf8")) === String(result.rows[0].source_sha256 || ""); }
+      catch (error) { if (error?.code !== "ENOENT") throw error; }
+      if (!mirrorMatches) {
+        await writeStateFile(state).catch(error => console.error("PLAN B admin-auth mirror write failed:", error?.code || "unknown"));
+      }
       return state;
     }
   }
