@@ -9,7 +9,46 @@ const SESSION_MS = 8 * 60 * 60 * 1000;
 const MFA_FRESH_MS = 15 * 60 * 1000;
 const ALLOWED_ROLES = new Set(["draw_operator", "special_custodian", "security_auditor"]);
 const stateFile = resolve(process.env.PLANB_ADMIN_AUTH_FILE || (process.env.PLANB_PERSISTENT_DIR ? `${process.env.PLANB_PERSISTENT_DIR}/admin-auth.json` : "./data/admin-auth.json"));
+let authPoolPromise;
 let mutationQueue = Promise.resolve();
+
+async function authPool() {
+  if (!process.env.DATABASE_URL) return null;
+  if (!authPoolPromise) {
+    authPoolPromise = import("pg").then(({ Pool }) => new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: 2,
+      connectionTimeoutMillis: 10000,
+      idleTimeoutMillis: 30000,
+      keepAlive: true,
+      ssl: process.env.PLANB_PG_SSL === "disable" ? false : { rejectUnauthorized: true },
+      application_name: "luckychain-plan-b-admin-auth"
+    }));
+  }
+  return authPoolPromise;
+}
+
+function normalizeState(parsed) {
+  return { ...emptyState(), ...parsed,
+    admins: Array.isArray(parsed.admins) ? parsed.admins : [],
+    sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+    factors: Array.isArray(parsed.factors) ? parsed.factors : [],
+    recoveryCodes: Array.isArray(parsed.recoveryCodes) ? parsed.recoveryCodes : [],
+    audit: Array.isArray(parsed.audit) ? parsed.audit : [],
+    prizePool: {
+      mode: parsed.prizePool?.mode === "wallet" ? "wallet" : "manual",
+      walletAddress: typeof parsed.prizePool?.walletAddress === "string" ? parsed.prizePool.walletAddress : "",
+      snapshots: Array.isArray(parsed.prizePool?.snapshots) ? parsed.prizePool.snapshots : []
+    }
+  };
+}
+
+async function writeStateFile(state) {
+  await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
+  const temp = stateFile + ".tmp-" + randomUUID();
+  await writeFile(temp, JSON.stringify(state), { encoding: "utf8", mode: 0o600, flag: "wx" });
+  try { await rename(temp, stateFile); } finally { await unlink(temp).catch(() => {}); }
+}
 const loginAttempts = new Map();
 
 function emptyState() {
@@ -19,30 +58,54 @@ function emptyState() {
   };
 }
 async function loadState() {
-  try {
-    const parsed = JSON.parse(await readFile(stateFile, "utf8"));
-    return { ...emptyState(), ...parsed,
-      admins: Array.isArray(parsed.admins) ? parsed.admins : [],
-      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
-      factors: Array.isArray(parsed.factors) ? parsed.factors : [],
-      recoveryCodes: Array.isArray(parsed.recoveryCodes) ? parsed.recoveryCodes : [],
-      audit: Array.isArray(parsed.audit) ? parsed.audit : [],
-      prizePool: {
-        mode: parsed.prizePool?.mode === "wallet" ? "wallet" : "manual",
-        walletAddress: typeof parsed.prizePool?.walletAddress === "string" ? parsed.prizePool.walletAddress : "",
-        snapshots: Array.isArray(parsed.prizePool?.snapshots) ? parsed.prizePool.snapshots : []
-      } };
-  } catch (error) {
-    if (error?.code === "ENOENT") return emptyState();
-    throw error;
+  const pool = await authPool();
+  if (pool) {
+    const result = await pool.query("SELECT state FROM planb_admin_auth_state WHERE singleton = TRUE");
+    if (result.rowCount) {
+      const state = normalizeState(result.rows[0].state || {});
+      // Keep a protected local mirror for the encrypted disaster-recovery archive.
+      await writeStateFile(state).catch(error => console.error("PLAN B admin-auth mirror write failed:", error?.code || "unknown"));
+      return state;
+    }
   }
+  let state;
+  try {
+    state = normalizeState(JSON.parse(await readFile(stateFile, "utf8")));
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+    state = emptyState();
+  }
+  if (pool) {
+    const raw = JSON.stringify(state);
+    await pool.query(
+      "INSERT INTO planb_admin_auth_state(singleton,state,source_sha256,revision) VALUES (TRUE,$1::jsonb,$2,1) ON CONFLICT (singleton) DO NOTHING",
+      [raw, sha(raw)]
+    );
+  }
+  return state;
 }
+
 async function saveState(state) {
-  await mkdir(dirname(stateFile), { recursive: true, mode: 0o700 });
-  const temp = stateFile + ".tmp-" + randomUUID();
-  await writeFile(temp, JSON.stringify(state), { encoding: "utf8", mode: 0o600, flag: "wx" });
-  try { await rename(temp, stateFile); } finally { await unlink(temp).catch(() => {}); }
+  const raw = JSON.stringify(state);
+  const pool = await authPool();
+  if (pool) {
+    await pool.query(
+      `INSERT INTO planb_admin_auth_state(singleton,state,source_sha256,revision)
+       VALUES (TRUE,$1::jsonb,$2,1)
+       ON CONFLICT (singleton) DO UPDATE SET
+         state = EXCLUDED.state,
+         source_sha256 = EXCLUDED.source_sha256,
+         revision = planb_admin_auth_state.revision + 1,
+         updated_at = now()`,
+      [raw, sha(raw)]
+    );
+  }
+  await writeStateFile(state).catch(error => {
+    if (!pool) throw error;
+    console.error("PLAN B admin-auth mirror write failed:", error?.code || "unknown");
+  });
 }
+
 function locked(task) {
   const result = mutationQueue.then(task, task);
   mutationQueue = result.catch(() => {});
