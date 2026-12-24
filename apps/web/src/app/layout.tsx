@@ -5,8 +5,8 @@ import PageNavigation from "./page-navigation";
 import { AppKitProvider } from "./providers";
 
 export const metadata: Metadata = {
-  title: "LUCKYCHAIN | PLAN B Test",
-  description: "LUCKYCHAIN PLAN B manual draw test version with Chinese on-chain records.",
+  title: "Luckychain",
+  description: "Luckychain",
 };
 
 export default function RootLayout({
