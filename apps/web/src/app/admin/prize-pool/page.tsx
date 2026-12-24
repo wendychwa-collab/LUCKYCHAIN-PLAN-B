@@ -136,6 +136,6 @@ export default function PrizePoolAdminPage() {
     <section className="admin-dashboard-panel"><div className="admin-card-kicker">API CONNECTION</div><h2>獎池資料 API</h2><p className="admin-dashboard-note">管理 API：<code>/api/v1/admin/prize-pool</code>（讀取設定、切換模式、人工公布）。公開 API：<code>/api/v1/prize-pool/current</code>（首頁讀取目前啟用來源）。</p></section>
     {error && <div className="admin-dashboard-message admin-form-error" role="alert">{error}</div>}
     {message && <div className="admin-dashboard-message admin-form-message" role="status">{message}</div>}
-    <footer className="admin-footer"><span>LUCKYCHAIN · ADMIN CONSOLE</span><Link href="/admin/dashboard">營運總覽</Link><span>人工公布與錢包即時讀取互斥</span></footer>
+    <footer className="admin-footer"><span>Luckychain · ADMIN CONSOLE</span><Link href="/admin/dashboard">營運總覽</Link><span>人工公布與錢包即時讀取互斥</span></footer>
   </main>;
 }
