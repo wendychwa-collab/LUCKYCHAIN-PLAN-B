@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reconcileTicket, validatePublishedDraw } from "../src/settlement.mjs";
+import { multiplyAtomicByMultiplier } from "../src/postgres-store.mjs";
 
 const draw = {
   round: "20261223001",
@@ -69,4 +70,15 @@ test("rejects duplicate or invalid draw numbers", () => {
 
 test("does not reconcile a scheduled or unreleased draw", () => {
   assert.throws(() => reconcileTicket(ticket(), { ...draw, status: "scheduled" }), /Only a released draw/);
+});
+
+test("payout multiplier uses exact atomic integer arithmetic", () => {
+  assert.equal(multiplyAtomicByMultiplier("100000000000000", "46"), "4600000000000000");
+  assert.equal(multiplyAtomicByMultiplier("10001", "2.5"), "25003");
+  assert.equal(multiplyAtomicByMultiplier("1", "0.5"), "1");
+});
+
+test("payout multiplier rejects unsafe or malformed decimals", () => {
+  assert.throws(() => multiplyAtomicByMultiplier("100", "1e9"), /invalid/);
+  assert.throws(() => multiplyAtomicByMultiplier("100", "-1"), /invalid/);
 });
