@@ -53,6 +53,8 @@ before(async () => {
       PLANB_OWNER_INITIAL_PASSWORD: "Initial-Owner-Password-2026!",
       PLANB_OWNER_DISPLAY_NAME: "PLAN B Test Owner",
       PLANB_ADMIN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64url"),
+      WRITE_RATE_MAX: "100",
+      READ_RATE_MAX: "500",
       CORS_ORIGIN: "https://preview.example,https://prod.example,http://localhost:3000",
       PLANB_TESTNET_PAYMENT_ADDRESS: "0x1111111111111111111111111111111111111111",
       PLANB_TESTNET_RPC_URL: `http://127.0.0.1:${rpcPort}`
