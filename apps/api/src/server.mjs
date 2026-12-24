@@ -736,8 +736,8 @@ const server = createServer(async (req, res) => {
       return send(res, 200, state.settings);
     }
     if (req.method === "PUT" && url.pathname === "/api/settings") {
-      const authError = adminAuthError(req);
-      if (authError) return send(res, authError.status, { error: authError.error });
+      const authorization = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!authorization.ok) return send(res, authorization.status, { error: authorization.message });
       const input = await body(req);
       return await withMutationLock(async () => {
         const state = await load();
@@ -799,16 +799,16 @@ const server = createServer(async (req, res) => {
       return send(res, 200, selected);
     }
     if (req.method === "POST" && url.pathname === "/api/draws") {
-      const authError = adminAuthError(req);
-      if (authError) return send(res, authError.status, { error: authError.error });
+      const authorization = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!authorization.ok) return send(res, authorization.status, { error: authorization.message });
       const input = await body(req);
       if (!input.manifest) return send(res, 400, { error: "必须提交 OWNER 签名的加密 manifest；API 不再接收明文开奖号码" });
       const draw = await withMutationLock(() => enqueueManifest(input.manifest));
       return send(res, 201, draw);
     }
     if (req.method === "POST" && url.pathname.startsWith("/api/draws/") && url.pathname.endsWith("/complete")) {
-      const authError = adminAuthError(req);
-      if (authError) return send(res, authError.status, { error: authError.error });
+      const authorization = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!authorization.ok) return send(res, authorization.status, { error: authorization.message });
       const round = decodeURIComponent(url.pathname.split("/")[3] || "");
       return await withMutationLock(async () => {
         const state = await load();
