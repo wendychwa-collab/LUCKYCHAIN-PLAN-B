@@ -24,7 +24,7 @@ const READ_RATE_MAX = Math.max(30, Number(process.env.READ_RATE_MAX || 300));
 const WRITE_RATE_MAX = Math.max(3, Number(process.env.WRITE_RATE_MAX || 10));
 const publicKeyFile = process.env.OWNER_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.OWNER_PUBLIC_KEY_FILE) : "";
 const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE) : "";
-const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [], tickets: [], settlements: [], paymentQuotes: [] };
+const defaultState = { settings: { brandName: "Luckychain", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [], tickets: [], settlements: [], paymentQuotes: [] };
 const postgresStore = process.env.DATABASE_URL
   ? await createPostgresStore({ legacyStatePath: dataFile, defaultState })
   : null;
