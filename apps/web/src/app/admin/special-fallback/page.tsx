@@ -340,7 +340,7 @@ export default function SpecialFallbackPage() {
       </section>
       {error && <div className="admin-dashboard-message admin-form-error" role="alert">{error}</div>}
       {notice && <div className="admin-dashboard-message admin-form-message" role="status">{notice}</div>}
-      <footer className="admin-footer"><span>LUCKYCHAIN · ADMIN CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>設定變更會寫入審計紀錄</span></footer>
+      <footer className="admin-footer"><span>Luckychain · ADMIN CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>設定變更會寫入審計紀錄</span></footer>
     </main>
   );
 }
