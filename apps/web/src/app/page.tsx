@@ -197,21 +197,6 @@ export default function HomePage() {
 
       <div className="lc-home-title">
         <div><span className="lc-eyebrow">{locale === "en" ? "DAILY DRAW · GMT+8" : locale === "zh-CN" ? "每日开奖 · GMT+8" : "每日開獎 · GMT+8"}</span><h1>{t("每日開獎現場")}</h1><p className="lc-calendar-date"><b>{locale === "en" ? "Stem–branch date · " : ""}{dateInfo.ganzhi}</b><span>{formatGregorianDate(now,locale)} · {localizedAnimal(dateInfo.yearAnimal,locale)}{locale === "en" ? " year" : "年"}</span></p><p>{t("依后台设定时间 · GMT+8 自动开奖")}</p></div>
-        <div className="lc-header-zodiac" aria-label={t("十二生肖動物展示")}>
-          <div className="lc-header-zodiac-grid">
-            {([
-              ["鼠","🐀"],["牛","🐂"],["虎","🐅"],["兔","🐇"],
-              ["龙","🐉"],["蛇","🐍"],["马","🐎"],["羊","🐐"],
-              ["猴","🐒"],["鸡","🐓"],["狗","🐕"],["猪","🐖"],
-            ] as const).map(([animal, emoji]) => (
-              <div className="lc-header-zodiac-item" key={animal}>
-                <span role="img" aria-label={localizedAnimal(animal,locale)}>{emoji}</span>
-                <b>{localizedAnimal(animal,locale)}</b>
-              </div>
-            ))}
-          </div>
-          <small>{t("十二生肖 · 文化展示")}</small>
-        </div>
         <div className="lc-live-status"><i />{t(rolling ? "開獎動畫進行中" : specialShown ? "本輪演示已完成" : "等待自動開獎")}</div>
       </div>
 
