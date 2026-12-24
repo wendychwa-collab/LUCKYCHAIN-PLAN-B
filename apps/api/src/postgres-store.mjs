@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { reconcileTicket } from "./settlement.mjs";
+import { DRAW_RULES_VERSION, reconcileTicket } from "./settlement.mjs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -493,7 +493,7 @@ export async function createPostgresStore({
       );
       if (!release.rowCount) throw new Error("Cannot reconcile a draw without a persisted immutable release version");
       const ticketRows = await client.query(
-        "SELECT ticket_id,round_id,main_numbers,special_number,created_at,stake_atomic,currency_code,odds_snapshot,prize_rule_version FROM draw_tickets WHERE round_id = $1 ORDER BY created_at,ticket_id",
+        "SELECT ticket_id,round_id,main_numbers,special_number,created_at,stake_atomic,currency_code,odds_snapshot,rules_version,prize_rule_version FROM draw_tickets WHERE round_id = $1 ORDER BY created_at,ticket_id",
         [String(round)]
       );
       const stateResult = await client.query("SELECT state FROM planb_app_state WHERE singleton = TRUE FOR UPDATE");
@@ -513,7 +513,7 @@ export async function createPostgresStore({
           status: "completed",
           mainNumbers: releaseRecord.mainNumbers,
           specialNumber: releaseRecord.specialNumber
-        });
+        }, String(row.rules_version || DRAW_RULES_VERSION));
         const inserted = await client.query(
           `INSERT INTO ticket_reconciliations(
             id,ticket_id,round_id,release_id,release_version,rules_version,
