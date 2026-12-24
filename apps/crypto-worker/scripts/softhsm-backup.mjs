@@ -2,7 +2,6 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { spawn } from "node:child_process";
 import { mkdir, stat, lstat, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { createPostgresStore } from "../../api/src/postgres-store.mjs";
 
 const mode = process.argv[2];
 const dataDir = resolve(process.argv[3] || process.env.PLANB_PERSISTENT_DIR || "/var/data");
@@ -10,14 +9,18 @@ const keyHex = String(process.env.SOFTHSM_BACKUP_KEY || "");
 if (!/^[a-fA-F0-9]{64}$/.test(keyHex)) throw new Error("SOFTHSM_BACKUP_KEY must be a 32-byte hex secret");
 const key = Buffer.from(keyHex, "hex");
 const keyFingerprint = createHash("sha256").update(key).digest("hex");
-const defaultState = {
-  settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" },
-  draws: [], payments: [], tickets: [], settlements: []
-};
-const store = await createPostgresStore({
-  legacyStatePath: process.env.PLANB_DATA_FILE || "./data/plan-b.json",
-  defaultState
+if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for encrypted SoftHSM backup storage");
+const { Pool } = await import("pg");
+const store = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 1,
+  connectionTimeoutMillis: 10000,
+  idleTimeoutMillis: 30000,
+  keepAlive: true,
+  ssl: process.env.PLANB_PG_SSL === "disable" ? false : { rejectUnauthorized: true },
+  application_name: "luckychain-plan-b-softhsm-backup"
 });
+await store.query("SELECT 1");
 
 function runTar(args, input = null, collectStdout = false) {
   return new Promise((resolvePromise, reject) => {
@@ -95,7 +98,7 @@ async function restoreToken(archive, manifest) {
 
 try {
   if (mode === "restore") {
-    const result = await store.pool.query(
+    const result = await store.query(
       "SELECT ciphertext,iv,auth_tag,key_fingerprint,archive_sha256,file_manifest,manifest_version FROM softhsm_backup WHERE singleton = TRUE"
     );
     if (!result.rowCount) {
@@ -139,5 +142,5 @@ try {
   }
 } finally {
   key.fill(0);
-  await store.close();
+  await store.end();
 }
