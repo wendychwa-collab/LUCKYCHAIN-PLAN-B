@@ -1283,3 +1283,27 @@
 .lc-five-element-stage .lc-spotlight-subcaption,
 .lc-five-element-stage .lc-special-countdown,
 .lc-five-element-stage .lc-hero-element-tag{display:none!important}
+
+/* Twelve-animal zodiac gallery in the previously empty right rail. */
+.lc-zodiac-panel{display:flex;flex-direction:column;min-width:0;padding:20px 14px;background:linear-gradient(180deg,rgba(24,38,30,.96),rgba(10,18,14,.96));}
+.lc-zodiac-panel .lc-side-heading h2{font-size:19px}
+.lc-zodiac-panel .lc-side-heading p{font-size:10px;line-height:1.65}
+.lc-zodiac-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px;padding:18px 0 12px}
+.lc-zodiac-item{min-width:0;min-height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px solid rgba(216,182,111,.17);border-radius:8px;background:linear-gradient(145deg,rgba(220,190,126,.08),rgba(8,16,12,.28));}
+.lc-zodiac-art{display:grid;place-items:center;width:100%;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-size:clamp(23px,2vw,31px);line-height:1.2;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))}
+.lc-zodiac-item>b{font-size:10px;line-height:1.2;color:#e5d3a8;font-weight:600}
+.lc-zodiac-note{margin:auto 0 0;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);font-size:9px;line-height:1.7;color:#9ba99e;text-align:center}
+@media(max-width:1150px){
+  .lc-zodiac-panel{grid-column:1/3}
+  .lc-zodiac-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+  .lc-zodiac-item{min-height:72px}
+}
+@media(max-width:760px){
+  .lc-zodiac-panel{order:2;padding:16px 13px}
+  .lc-zodiac-panel .lc-side-heading h2{font-size:17px}
+  .lc-zodiac-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:14px 0 10px}
+  .lc-zodiac-item{min-height:68px;gap:4px}
+  .lc-zodiac-art{font-size:25px}
+  .lc-zodiac-item>b{font-size:10px}
+}
+@media(prefers-reduced-motion:reduce){.lc-zodiac-item{transition:none!important}}
