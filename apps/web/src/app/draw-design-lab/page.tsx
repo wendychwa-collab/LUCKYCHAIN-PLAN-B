@@ -246,7 +246,7 @@ export default function DrawDesignLabPage() {
   return (
     <main className={styles.labPage}>
       <header className={styles.labHeader}>
-        <Link href="/" className={styles.backLink}>← 返回首頁</Link>
+        <Link href="/" className={styles.labBrand}><span>L</span><b>Luckychain</b></Link>
         <span className={styles.labEyebrow}>LUCKYCHAIN · VISUAL DESIGN LAB</span>
         <h1>兩種揭曉方式，同步對照</h1>
         <p>同一組 49 個號碼、同一揭曉次序、同一尺寸規範，公平比較視覺效果。</p>
