@@ -42,7 +42,7 @@ Test PINs and generated keys are disposable. Never reuse them.
 
 ## Encrypted backup and restore
 
-The backup utility stores an AES-256-GCM encrypted archive in the Neon `softhsm_backup` singleton. It includes the SoftHSM token, SoftHSM configuration, key directory, application JSON state, Owner/admin-auth state, and any present queue/release/audit files. The archive SHA-256, key fingerprint, file manifest, and manifest version are recorded alongside the ciphertext.
+The backup utility uses a dedicated PostgreSQL connection that reads or updates only the `softhsm_backup` singleton; it does not initialize migrations or rewrite application state. It stores an AES-256-GCM encrypted archive in that table. It includes the SoftHSM token, SoftHSM configuration, key directory, application JSON state, Owner/admin-auth state, and any present queue/release/audit files. The archive SHA-256, key fingerprint, file manifest, and manifest version are recorded alongside the ciphertext.
 
 Only run `save` after the source instance's required files are accessible and a consistent snapshot can be taken. The utility intentionally refuses to create a partial backup when required files are missing.
 
