@@ -50,6 +50,17 @@
 - `apps/api/test/smoke.test.mjs`: added quote coverage for one and twenty groups, total wei arithmetic, maximum group count, malformed number selections, wrong chain, and bearer-token rejection. The smoke harness bootstraps a disposable Owner and verifies TOTP MFA.
 - Root `README.md`: replaced the obsolete static-token/local-only description with the current testnet purchase, Owner/MFA, persistence, draw-security and acceptance boundaries.
 
+### Follow-up hardening after the first green pipeline
+
+- `apps/api/src/postgres-store.mjs`: payment transaction-hash replay now compares the existing payment's wallet, chain, total atomic amount, currency, quote ID, and complete ticket-ID set. A conflicting reuse throws inside the same DB transaction, preventing ticket rows from being partially persisted.
+- `apps/api/migrations/006_unique_payment_quote.sql`: added a partial unique index so a non-null quote ID can fund only one payment. Migration 006 is applied to both Neon main and QA.
+- Neon main and QA both report the same `draw_payments` indexes, including the unique quote index; schema comparison remains empty.
+- `apps/api/src/postgres-store.mjs`: reconciliation now uses the rules version stored on each ticket rather than silently defaulting every historical ticket to the current rules version.
+- `apps/api/test/settlement.test.mjs`: added exact atomic-integer payout multiplier and invalid-decimal tests.
+- `apps/api/test/smoke.test.mjs`: added a local deterministic BNB Testnet JSON-RPC fixture and an end-to-end API test proving one two-ticket quote verifies as one payment creating two ticket IDs, with transaction replay rejected.
+- `apps/web/src/app/play/page.tsx`: after MetaMask broadcasts the transfer, the UI retries only the two expected transient receipt states (not-yet-visible / awaiting one confirmation) before reporting failure, and keeps the transaction hash in the final error message.
+- `.github/workflows/plan-b-ci.yml`: after all build, API smoke, SoftHSM integration and container build jobs pass, PR #12 now packages the exact PR-head source ZIP with a SHA-256 checksum as a 14-day Actions artifact. This is a review candidate, not an approved production release.
+
 ### CI feedback observed
 
 - An early CI run exposed a quote test expecting the later draw rather than the earliest scheduled draw; the assertion was corrected to the actual selection rule.
