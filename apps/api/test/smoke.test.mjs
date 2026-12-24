@@ -32,8 +32,21 @@ before(async () => {
     req.on("data", chunk => { raw += chunk; });
     req.on("end", () => {
       const payload = JSON.parse(raw || "{}");
+      const fixtureWallet = "0x2222222222222222222222222222222222222222";
+      const fixtureReceiver = "0x1111111111111111111111111111111111111111";
+      const fixtureHash = "0x" + "a".repeat(64);
+      const results = {
+        eth_getBalance: "0x16345785d8a0000",
+        eth_chainId: "0x61",
+        eth_getTransactionByHash: {
+          hash: fixtureHash, from: fixtureWallet, to: fixtureReceiver,
+          value: "0x" + (200000000000000n).toString(16)
+        },
+        eth_getTransactionReceipt: { status: "0x1", blockNumber: "0x10" },
+        eth_blockNumber: "0x11"
+      };
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result: payload.method === "eth_getBalance" ? "0x16345785d8a0000" : "0x1" }));
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result: results[payload.method] ?? "0x1" }));
     });
   });
   await new Promise(resolve => rpcServer.listen(rpcPort, "127.0.0.1", resolve));
@@ -321,6 +334,31 @@ test("pre-payment quotes bind 1–20 ticket groups, wallet, draw, and exact wei 
     body: JSON.stringify({ chainId: 56, wallet, tickets: [makeGroup(0)] })
   });
   assert.equal(wrongChain.status, 400);
+
+  const multiQuoteResponse = await fetch(base + "/api/v1/testnet/payments/quote", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chainId: 97, wallet, tickets: [makeGroup(0), makeGroup(1)] })
+  });
+  assert.equal(multiQuoteResponse.status, 201);
+  const multiQuote = await multiQuoteResponse.json();
+  assert.equal(multiQuote.totalAmountWei, "200000000000000");
+  const paymentHash = "0x" + "a".repeat(64);
+  const confirmed = await fetch(base + "/api/v1/testnet/payments/verify", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chainId: 97, txHash: paymentHash, wallet, quoteId: multiQuote.quoteId })
+  });
+  assert.equal(confirmed.status, 201);
+  const confirmedOrder = await confirmed.json();
+  assert.equal(confirmedOrder.ticketCount, 2);
+  assert.equal(confirmedOrder.ticketIds.length, 2);
+  assert.equal(confirmedOrder.payment.amountWei, "200000000000000");
+  assert.equal(confirmedOrder.tickets.length, 2);
+
+  const replay = await fetch(base + "/api/v1/testnet/payments/verify", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chainId: 97, txHash: paymentHash, wallet, quoteId: multiQuote.quoteId })
+  });
+  assert.equal(replay.status, 409);
 });
 
 test("API rejects plaintext draw submissions and invalid OWNER signatures", async () => {
