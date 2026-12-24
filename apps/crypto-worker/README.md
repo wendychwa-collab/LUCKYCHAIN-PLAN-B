@@ -21,7 +21,7 @@ For production hardware, verify the vendor's PKCS#11 support and security requir
 
 SoftHSM2 is software emulation. Token files and PINs reside on the same host; a host administrator or compromised host can potentially copy token files, read the PIN, or control the Worker. This is an integration and workflow test, not hardware-backed key protection.
 
-The API uses local file-backed queue/release/state storage and is designed for one API/Worker instance with persistent storage. It does not yet provide distributed locking, a durable transactional queue, automatic crash recovery, production identity/session management, rate limiting, full audit retention, or a reviewed disaster-recovery process.
+The API uses PostgreSQL-backed application state and durable draw queue/release records when DATABASE_URL is configured. The Worker still consumes filesystem queue/release artifacts and is designed for one active Worker unless distributed coordination is added. A restart-recovery test covers a committed release whose queue marker was not finalized; this is not a multi-worker guarantee. Admin sessions are currently stored in a separate `admin-auth.json` file and must be placed on persistent storage and included in encrypted backups. The admin-auth tables in Neon are schema-aligned but are not yet the active admin-auth persistence adapter.
 
 ## Local test
 
@@ -43,7 +43,7 @@ Test PINs and generated keys are disposable. Never reuse them.
 ## Required runtime configuration
 
 - `START_CRYPTO_WORKER=true`
-- `PLANB_ADMIN_TOKEN`: test-only API write gate (at least 32 random bytes outside CI)
+- `PLANB_OWNER_USERNAME`, `PLANB_OWNER_INITIAL_PASSWORD`, and `PLANB_ADMIN_ENCRYPTION_KEY` for one-time Owner bootstrap and encrypted MFA secrets. After bootstrap, privileged APIs require the unique Owner session and fresh TOTP MFA; the static bearer-token bypass has been removed.
 - `OWNER_PUBLIC_KEY_FILE` and `OWNER_PUBLIC_KEY_FINGERPRINT`
 - `DRAW_ENCRYPTION_PUBLIC_KEY_FILE`
 - `PKCS11_MODULE`, `SOFTHSM2_CONF`, `SOFTHSM_PIN`
@@ -55,7 +55,7 @@ Never commit `.env`, token files, PINs, private keys, real draw data, or product
 
 ## Admin draw release workflow (test staging)
 
-The admin UI accepts only a signed encrypted manifest JSON. It never accepts plaintext draw numbers.
+The admin UI accepts only a signed encrypted manifest JSON. It never accepts plaintext draw numbers. All legacy draw mutation endpoints also require the unique Owner session and fresh MFA; a static API token is not accepted.
 
 1. Retrieve the current RSA draw-encryption public key from `GET /api/v1/draws/encryption-key` and save its `publicKeyPem` value as `draw-encryption-public.pem`.
 2. On an offline computer, create a local `draw.json` file containing the six main numbers and one special number:
