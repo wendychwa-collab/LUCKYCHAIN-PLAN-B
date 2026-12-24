@@ -11,7 +11,7 @@ export default function NftExchangePage() {
   return (
     <main className="nft-page">
       <header className="nft-header">
-        <a className="nft-brand" href="/"><span>台</span> 台灣六合彩</a>
+        <a className="nft-brand" href="/"><span>L</span> Luckychain</a>
         <nav aria-label="主導航">
           <a href="/">首頁</a><a href="/play">參與中心</a><a href="/results">歷史開獎</a><a href="/account">用戶中心</a><a className="active" href="/nft">NFT 兌換專場</a>
         </nav>
