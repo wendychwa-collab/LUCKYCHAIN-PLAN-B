@@ -215,6 +215,53 @@ test("API accepts only OWNER-signed encrypted manifests and queues no plaintext 
   assert.ok(rounds.includes("20261224") && rounds.includes("20261225"), "Concurrent API writes must not lose either scheduled draw");
 });
 
+test("pre-payment quotes bind 1–20 ticket groups, wallet, draw, and exact wei totals", async () => {
+  const wallet = "0x2222222222222222222222222222222222222222";
+  const makeGroup = (offset) => ({
+    mainNumbers: [1, 2, 3, 4, 5, 6].map(n => ((n + offset - 1) % 49) + 1),
+    specialNumber: ((7 + offset - 1) % 49) + 1
+  });
+  const one = await fetch(base + "/api/v1/testnet/payments/quote", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chainId: 97, wallet, tickets: [makeGroup(0)] })
+  });
+  assert.equal(one.status, 201);
+  const oneQuote = await one.json();
+  assert.equal(oneQuote.ticketCount, 1);
+  assert.equal(oneQuote.totalAmountWei, "100000000000000");
+  assert.equal(oneQuote.chainId, 97);
+  assert.equal(oneQuote.wallet, wallet);
+  assert.equal(oneQuote.draw.round, "20261224");
+  assert.ok(oneQuote.expiresAt > Date.now());
+
+  const twenty = await fetch(base + "/api/v1/testnet/payments/quote", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chainId: 97, wallet, tickets: Array.from({ length: 20 }, (_, i) => makeGroup(i)) })
+  });
+  assert.equal(twenty.status, 201);
+  const twentyQuote = await twenty.json();
+  assert.equal(twentyQuote.ticketCount, 20);
+  assert.equal(twentyQuote.totalAmountWei, "2000000000000000");
+
+  const tooMany = await fetch(base + "/api/v1/testnet/payments/quote", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chainId: 97, wallet, tickets: Array.from({ length: 21 }, (_, i) => makeGroup(i)) })
+  });
+  assert.equal(tooMany.status, 400);
+
+  const invalidNumbers = await fetch(base + "/api/v1/testnet/payments/quote", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chainId: 97, wallet, tickets: [{ mainNumbers: [1, 1, 2, 3, 4, 5], specialNumber: 6 }] })
+  });
+  assert.equal(invalidNumbers.status, 400);
+
+  const wrongChain = await fetch(base + "/api/v1/testnet/payments/quote", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chainId: 56, wallet, tickets: [makeGroup(0)] })
+  });
+  assert.equal(wrongChain.status, 400);
+});
+
 test("API rejects plaintext draw submissions and invalid OWNER signatures", async () => {
   const scheduledAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const plaintext = await fetch(base + "/api/draws", {
