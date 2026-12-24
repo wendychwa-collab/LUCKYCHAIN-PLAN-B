@@ -82,7 +82,7 @@ export default function AdminSecurityPage() {
     <main className="admin-shell">
       <div className="admin-backdrop" />
       <header className="admin-topbar">
-        <Link href="/" className="admin-brand"><span className="admin-brand-mark">台</span><span>台灣六合彩<small>OPERATIONS CONSOLE</small></span></Link>
+        <Link href="/" className="admin-brand"><span className="admin-brand-mark">L</span><span>Luckychain<small>OPERATIONS CONSOLE</small></span></Link>
         <div className="admin-top-meta">ADMIN SECURITY <span className="admin-preview-tag">MFA SETTINGS</span></div>
         <AdminLogoutButton/>
       </header>
