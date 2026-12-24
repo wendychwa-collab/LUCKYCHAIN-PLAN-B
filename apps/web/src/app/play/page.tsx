@@ -222,13 +222,22 @@ export default function PlayPage() {
       }
       setNotice("訂單預檢通過：" + quote.ticketCount + " 組；總額 " + (Number(quote.totalAmountWei) / 1e18).toFixed(6) + " tBNB。請在錢包確認付款。");
       const txHash = await sendTransactionAsync({ to: quote.paymentAddress as any, value: BigInt(quote.totalAmountWei), chainId: 97 });
-      const response = await fetch("/api/v1/testnet/payments/verify", {
-        method: "POST", credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chainId: 97, txHash, wallet: connectedAddress, quoteId: quote.quoteId })
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || "鏈上付款驗證未完成；請保留交易哈希並聯絡管理員，勿重複付款。交易：" + txHash);
+      let response: Response | null = null;
+      let payload: any = {};
+      for (let attempt = 0; attempt < 15; attempt += 1) {
+        response = await fetch("/api/v1/testnet/payments/verify", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chainId: 97, txHash, wallet: connectedAddress, quoteId: quote.quoteId })
+        });
+        payload = await response.json().catch(() => ({}));
+        const retryable = response.status === 409 &&
+          /not yet visible|at least one block confirmation/i.test(String(payload.error || ""));
+        if (!retryable || attempt === 14) break;
+        setNotice("交易已送出，正在等待 BNB Testnet 確認（" + (attempt + 1) + "/15）…");
+        await new Promise(resolve => window.setTimeout(resolve, 2000));
+      }
+      if (!response?.ok) throw new Error((payload.error || "鏈上付款驗證未完成") + "；請保留交易哈希，勿重複付款。交易：" + txHash);
       const createdTickets = Array.isArray(payload.tickets) ? payload.tickets as Ticket[] : [];
       setTickets(old => [...createdTickets, ...old.filter(ticket => !createdTickets.some(created => created.ticketId === ticket.ticketId))]);
       setTicketHistoryTotal(total => total + createdTickets.length);
