@@ -262,9 +262,10 @@ test("API accepts only OWNER-signed encrypted manifests and queues no plaintext 
   assert.equal(complete.status, 409);
 
   const concurrentManifests = await Promise.all([makeSignedManifest("20261224"), makeSignedManifest("20261225")]);
+  const authenticatedCookie = await ensureOwnerSession();
   const concurrentResults = await Promise.all(concurrentManifests.map((item) => fetch(base + "/api/draws", {
     method: "POST",
-    headers: { "content-type": "application/json", cookie: await ensureOwnerSession() },
+    headers: { "content-type": "application/json", cookie: authenticatedCookie },
     body: JSON.stringify({ manifest: item })
   })));
   assert.deepEqual(concurrentResults.map((response) => response.status), [201, 201]);
