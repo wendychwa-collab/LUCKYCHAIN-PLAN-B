@@ -45,6 +45,8 @@ jobs:
         run: npm install --workspace=apps/crypto-worker
       - name: Run SoftHSM release, tamper, and restart-recovery integration
         run: npm run test:softhsm -w @luckychain/plan-b-crypto-worker
+      - name: Syntax-check encrypted backup and restore utility
+        run: node --check apps/crypto-worker/scripts/softhsm-backup.mjs
 
   runner-diagnostic:
     runs-on: ubuntu-24.04
