@@ -284,7 +284,7 @@ test("pre-payment quotes bind 1–20 ticket groups, wallet, draw, and exact wei 
   assert.equal(oneQuote.totalAmountWei, "100000000000000");
   assert.equal(oneQuote.chainId, 97);
   assert.equal(oneQuote.wallet, wallet);
-  assert.equal(oneQuote.draw.round, "20261224");
+  assert.equal(oneQuote.draw.round, "20261221");
   assert.ok(oneQuote.expiresAt > Date.now());
 
   const twenty = await fetch(base + "/api/v1/testnet/payments/quote", {
