@@ -90,7 +90,7 @@ export default function DrawPreviewPage() {
   return (
     <main className="draw-page">
       <div className="draw-topbar">
-        <a className="brand" href="/"><span className="brand-mark">台</span><span>台湾六合彩</span></a>
+        <a className="brand" href="/"><span className="brand-mark">L</span><span>Luckychain</span></a>
         <a className="draw-back" href="/">返回首页 ↗</a>
       </div>
       <section className="draw-hero">
@@ -101,7 +101,7 @@ export default function DrawPreviewPage() {
       </section>
 
       <section className="draw-machine" aria-label="动态摇奖演示">
-        <div className="machine-header"><span>台湾六合彩 · DRAW MACHINE</span><span>ROUND 001 / DEMO</span></div>
+        <div className="machine-header"><span>Luckychain · DRAW MACHINE</span><span>ROUND 001 / DEMO</span></div>
         <div className="machine-window">
           <div className="machine-orbit orbit-a" /><div className="machine-orbit orbit-b" />
           <div className="machine-core"><span>天机</span><small>随机揭晓体验</small></div>
@@ -152,7 +152,7 @@ export default function DrawPreviewPage() {
         <p>本界面以2026丙午年映射作为视觉演示基准：号码01从丙午开始顺排六十甲子；生肖按地支对应，五行颜色按天干五行显示。正式每期必须锁定立春交节时刻、时区及 Mapping Version，并在开奖页面公开映射版本与校验资料。</p>
         <p>正式开奖会显示真实链上记录：VRF 请求与回调、六个平码的逐个揭晓证明，以及最后特码开封后的复算结果。当前均未接入。</p>
       </section>
-      <footer><a className="brand" href="/"><span className="brand-mark">台</span><span>台湾六合彩</span></a><p>仅为动态交互预览，不构成真实开奖、中奖或奖金承诺。</p></footer>
+      <footer><a className="brand" href="/"><span className="brand-mark">L</span><span>Luckychain</span></a><p>仅为动态交互预览，不构成真实开奖、中奖或奖金承诺。</p></footer>
     </main>
   );
 }
