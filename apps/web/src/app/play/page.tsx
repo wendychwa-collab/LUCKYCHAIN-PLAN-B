@@ -11,12 +11,15 @@ import "./play.css";
 const range = Array.from({ length: 49 }, (_, i) => i + 1);
 type PrizePool = { poolDate: string; snapshot: null | { amount: string; currency_code: string; created_at: string; source_note: string }; verifiedOnChain: boolean };
 type PaymentConfig = { chainId: number; currency: "tBNB"; unitPriceWei: string; paymentAddress: string };
+type TicketGroup = { mainNumbers: number[]; specialNumber: number };
+type PaymentQuote = { quoteId: string; wallet: string; chainId: number; paymentAddress: string; unitPriceWei: string; totalAmountWei: string; ticketCount: number; expiresAt: number };
 type Ticket = { ticketId: string; mainNumbers: number[]; specialNumber: number; payment: { txHash: string; amountWei: string; chainId: number }; createdAt: string; status: string };
 const elementClass: Record<ElementName,string> = { 木:"wood",火:"fire",土:"earth",金:"metal",水:"water" };
 
 export default function PlayPage() {
   const [mainNumbers, setMainNumbers] = useState<number[]>([]);
   const [specialNumber, setSpecialNumber] = useState<number | null>(null);
+  const [ticketGroups, setTicketGroups] = useState<TicketGroup[]>([]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [pool, setPool] = useState<PrizePool | null>(null);
@@ -180,20 +183,57 @@ export default function PlayPage() {
     setNotice("已產生六個平码及一個不同的特码。");
   }
 
+  function addSelectedGroup() {
+    setError(""); setNotice("");
+    if (mainNumbers.length !== 6 || specialNumber === null) {
+      setError("請先完整選擇六個平码及一個不同的特码，再加入訂單。");
+      return;
+    }
+    if (ticketGroups.length >= 20) {
+      setError("每筆訂單最多 20 組。");
+      return;
+    }
+    setTicketGroups(current => [...current, { mainNumbers: [...sortedMain], specialNumber }]);
+    setMainNumbers([]);
+    setSpecialNumber(null);
+    setNotice("已加入一組注單。可繼續選碼，最多 20 組後一次付款。");
+  }
+
   async function submitGameWager() {
     setError(""); setNotice("");
     if (!isConnected || !connectedAddress) { setError("請先連接錢包。"); return; }
-    if (chainId !== 97) { setError("安全限制：只接受 BNB Testnet（Chain ID 97）。請切換至測試網，主網及其他網絡一律拒絕。"); return; }
+    if (chainId !== 97) { setError("安全限制：只接受 BNB Testnet（Chain ID 97）。請切換至測試網。"); return; }
     if (!paymentConfig || paymentConfig.chainId !== 97 || !/^0x[a-fA-F0-9]{40}$/.test(paymentConfig.paymentAddress)) { setError("測試網收款設定無效，已停止付款。"); return; }
-    if (mainNumbers.length !== 6 || specialNumber === null) { setError("請完成六個平码及一個特码的選擇。"); return; }
+    if (ticketGroups.length < 1 || ticketGroups.length > 20) { setError("請先將至少一組完整注單加入訂單（最多 20 組）。"); return; }
     setBusy(true);
     try {
-      const txHash = await sendTransactionAsync({ to: paymentConfig.paymentAddress as any, value: BigInt(paymentConfig.unitPriceWei), chainId: 97 });
-      const response = await fetch("/api/v1/testnet/payments/verify", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chainId: 97, txHash, wallet: connectedAddress, mainNumbers: sortedMain, specialNumber }) });
+      const quoteResponse = await fetch("/api/v1/testnet/payments/quote", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chainId: 97, wallet: connectedAddress, tickets: ticketGroups })
+      });
+      const quotePayload = await quoteResponse.json().catch(() => ({}));
+      if (!quoteResponse.ok) throw new Error(quotePayload.error || "付款前訂單預檢未通過，尚未發起任何鏈上付款。");
+      const quote = quotePayload as PaymentQuote;
+      if (!quote.quoteId || quote.wallet?.toLowerCase() !== connectedAddress.toLowerCase() ||
+          quote.chainId !== 97 || quote.paymentAddress?.toLowerCase() !== paymentConfig.paymentAddress.toLowerCase() ||
+          BigInt(quote.totalAmountWei || "0") <= 0n || quote.ticketCount !== ticketGroups.length) {
+        throw new Error("伺服器訂單報價與目前錢包/付款設定不一致，已停止付款。");
+      }
+      setNotice("訂單預檢通過：" + quote.ticketCount + " 組；總額 " + (Number(quote.totalAmountWei) / 1e18).toFixed(6) + " tBNB。請在錢包確認付款。");
+      const txHash = await sendTransactionAsync({ to: quote.paymentAddress as any, value: BigInt(quote.totalAmountWei), chainId: 97 });
+      const response = await fetch("/api/v1/testnet/payments/verify", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chainId: 97, txHash, wallet: connectedAddress, quoteId: quote.quoteId })
+      });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "鏈上付款驗證未完成；請保留交易哈希並聯絡管理員，勿重複付款。交易：" + txHash);
-      setTickets(old => [payload as Ticket, ...old.filter(ticket => ticket.ticketId !== payload.ticketId)]);
-      setNotice("測試網付款已驗證，注單 " + payload.ticketId + " 已建立並保存。金額：0.0001 tBNB。交易：" + txHash);
+      const createdTickets = Array.isArray(payload.tickets) ? payload.tickets as Ticket[] : [];
+      setTickets(old => [...createdTickets, ...old.filter(ticket => !createdTickets.some(created => created.ticketId === ticket.ticketId))]);
+      setTicketHistoryTotal(total => total + createdTickets.length);
+      setTicketGroups([]);
+      setNotice("付款已驗證，" + createdTickets.length + " 組注單已建立。總額：" + quote.ticketCount + " × 0.0001 tBNB。交易：" + txHash);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "測試網付款未完成"); }
     finally { setBusy(false); }
   }
@@ -234,7 +274,7 @@ export default function PlayPage() {
             </section>
           </div>
           <div className="zodiac-legend"><span className="element-wood">木</span><span className="element-fire">火</span><span className="element-earth">土</span><span className="element-metal">金</span><span className="element-water">水</span><small>天干五行、生肖及颜色均以每年立春作为换码界线。</small></div>
-          <div className="picker-actions"><button onClick={()=>{setMainNumbers([]);setSpecialNumber(null);setNotice("");setError("");}}>清空全部</button><button onClick={quickPick}>快捷選擇七個號碼</button><button type="button" onClick={confirmSelectedNumbers}>確認七個號碼</button></div>
+          <div className="picker-actions"><button onClick={()=>{setMainNumbers([]);setSpecialNumber(null);setNotice("");setError("");}}>清空本組</button><button onClick={quickPick}>快捷選擇七個號碼</button><button type="button" onClick={addSelectedGroup} disabled={ticketGroups.length>=20}>加入訂單（{ticketGroups.length}/20）</button><button type="button" onClick={confirmSelectedNumbers}>確認本組號碼</button></div>
           {error && <p className="picker-error" role="alert">{error}</p>}
           {notice && <p className="picker-notice" role="status">{notice}</p>}
         </section>
@@ -243,10 +283,13 @@ export default function PlayPage() {
           <p>平码（六個）</p><div className="ticket-balls">{Array.from({length:6},(_,i)=><span key={i} className={sortedMain[i]?"filled":""}>{sortedMain[i]?String(sortedMain[i]).padStart(2,"0"):"—"}</span>)}</div>
           <div className="ticket-row ticket-special-row"><span>已選特码</span><b className="ticket-special">{specialNumber===null?"尚未選擇":String(specialNumber).padStart(2,"0")}</b></div>
           <div className="ticket-row"><span>每組七球價格</span><b>0.0001 tBNB</b></div>
+          <div className="ticket-row"><span>已加入訂單</span><b>{ticketGroups.length} / 20 組</b></div>
+          <div className="ticket-row"><span>預估總額</span><b>{(ticketGroups.length * 0.0001).toFixed(4)} tBNB</b></div>
+          {ticketGroups.length > 0 && <section className="ticket-history"><div className="ticket-history-heading"><h3>待付款多組注單</h3><span>{ticketGroups.length} 組</span></div>{ticketGroups.map((group,index)=><article key={index}><b><span className="ticket-history-main">{group.mainNumbers.map(n=>String(n).padStart(2,"0")).join(" · ")}</span><span className="ticket-history-special">特码 {String(group.specialNumber).padStart(2,"0")}</span></b><button type="button" onClick={()=>setTicketGroups(current=>current.filter((_,i)=>i!==index))} disabled={busy}>移除</button></article>)}</section>}
           <div className="ticket-row"><span>目前網絡</span><b>{chainId === 97 ? "BNB Testnet ✓" : "非測試網，禁止付款"}</b></div>
-          <button id="wallet-payment-action" className="ticket-submit" disabled={busy || !isConnected || !connectedAddress || !paymentConfig || chainId!==97 || mainNumbers.length!==6 || specialNumber===null} onClick={()=>void submitGameWager()}>{busy?"等待鏈上確認…":"支付 0.0001 tBNB 並建立注單"}</button>
+          <button id="wallet-payment-action" className="ticket-submit" disabled={busy || !isConnected || !connectedAddress || !paymentConfig || chainId!==97 || ticketGroups.length===0} onClick={()=>void submitGameWager()}>{busy?"等待鏈上確認…":"預檢訂單並支付 " + (ticketGroups.length * 0.0001).toFixed(4) + " tBNB"}</button>
           {!isConnected && <Link className="ticket-login-link" href="/account">連接錢包 ↗</Link>}
-          <small>僅供 BNB Testnet 技術測試。每組完整七球收取 0.0001 tBNB；測試幣無真實價值。請勿使用 BNB 主網或真實資金。</small>
+          <small>僅供 BNB Testnet 技術測試。每組完整七球收取 0.0001 tBNB；付款前會由伺服器鎖定期數、規則及總額報價，報價有效期 5 分鐘。請勿使用 BNB 主網或真實資金。</small>
           {isConnected && <section className="ticket-history">
             <div className="ticket-history-heading"><h3>我的投注号码</h3><span>共 {ticketHistoryTotal} 组</span></div>
             {tickets.length === 0 ? <p>尚無已驗證付款的注單。</p> : <>
