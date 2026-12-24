@@ -133,7 +133,7 @@ export default function AdminDashboardPage() {
           </>
         )}
       </section>
-      <footer className="admin-footer"><span>TAIWAN LOTTO · ADMIN CONSOLE</span><Link href="/admin/login">管理員入口</Link><span>所有管理操作均須經 API 授權</span></footer>
+      <footer className="admin-footer"><span>LUCKYCHAIN · ADMIN CONSOLE</span><Link href="/admin/login">管理員入口</Link><span>所有管理操作均須經 API 授權</span></footer>
     </main>
   );
 }
