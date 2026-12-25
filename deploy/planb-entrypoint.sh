@@ -36,7 +36,7 @@ export PORT="${PORT:-4000}"
 
 if [[ -n "${DATABASE_URL:-}" ]]; then
   : "${SOFTHSM_BACKUP_KEY:?SOFTHSM_BACKUP_KEY must be a 32-byte hex secret when PostgreSQL is enabled}"
-  if [[ -s "$KEYS_DIR/draw-encryption-public.pem" && -d "$TOKEN_DIR" ]] && find "$TOKEN_DIR" -type f -print -quit | grep -q .; then
+  if [[ -s "$KEYS_DIR/draw-encryption-public.pem" && -s "$DATA_DIR/plan-b.json" && -s "$DATA_DIR/admin-auth.json" && -d "$TOKEN_DIR" ]] && find "$TOKEN_DIR" -type f -print -quit | grep -q .; then
     node /app/apps/crypto-worker/scripts/softhsm-backup.mjs save "$DATA_DIR"
   else
     RESTORE_RESULT="$(node /app/apps/crypto-worker/scripts/softhsm-backup.mjs restore "$DATA_DIR")"
