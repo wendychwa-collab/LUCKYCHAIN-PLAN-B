@@ -662,7 +662,7 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     return response(res, send, 200, { events: state.audit.slice(0, 500) });
   }
 
-  if (path === "/api/v1/admin/draws" || path === "/api/v1/admin/prize-rules" || /^\\/api\\/v1\\/admin\\/draws\\/\\d+\\/corrections$/.test(path)) return false;
+  if (path === "/api/v1/admin/draws" || path === "/api/v1/admin/prize-rules" || /^\/api\/v1\/admin\/draws\/\d+\/corrections$/.test(path)) return false;
   message(res, send, 404, "找不到管理 API 路由。");
   return true;
 }
