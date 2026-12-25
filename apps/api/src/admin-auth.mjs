@@ -662,6 +662,5 @@ export async function handleAdminAuthRoute(req, res, url, send, body) {
     return response(res, send, 200, { events: state.audit.slice(0, 500) });
   }
 
-  message(res, send, 404, "找不到管理 API 路由。");
-  return true;
+  return false;
 }
