@@ -20,7 +20,8 @@ export async function createPostgresStore({
   databaseUrl = process.env.DATABASE_URL,
   migrationsDir = defaultMigrationsDir,
   legacyStatePath,
-  defaultState
+  defaultState,
+  initializeState = true
 }) {
   if (!databaseUrl) throw new Error("DATABASE_URL is required for PostgreSQL storage");
   const { Pool } = await import("pg");
@@ -48,6 +49,7 @@ export async function createPostgresStore({
       await pool.query("INSERT INTO planb_schema_migrations(version) VALUES ($1) ON CONFLICT DO NOTHING", [file]);
     }
 
+    if (initializeState) {
     const stateRow = await pool.query("SELECT singleton FROM planb_app_state WHERE singleton = TRUE");
     if (!stateRow.rowCount) {
       let state = structuredClone(defaultState);
@@ -85,6 +87,7 @@ export async function createPostgresStore({
         "INSERT INTO planb_app_state(singleton,state,revision) VALUES (TRUE,$1::jsonb,1) ON CONFLICT (singleton) DO NOTHING",
         [JSON.stringify(state)]
       );
+    }
     }
   } catch (error) {
     await pool.end().catch(() => {});
