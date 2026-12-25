@@ -16,7 +16,8 @@ const defaultState = {
 };
 const store = await createPostgresStore({
   legacyStatePath: process.env.PLANB_DATA_FILE || "./data/plan-b.json",
-  defaultState
+  defaultState,
+  initializeState: mode !== "restore"
 });
 
 function runTar(args, input = null, collectStdout = false) {
