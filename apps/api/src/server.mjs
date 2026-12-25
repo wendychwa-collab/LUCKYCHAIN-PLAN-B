@@ -125,6 +125,10 @@ function auditWrite(req, res, requestId) {
 }
 
 function send(res, status, data) {
+  if (res.headersSent || res.writableEnded) {
+    console.error("PLAN B duplicate response suppressed", { status });
+    return false;
+  }
   const headers = {
     "content-type": "application/json; charset=utf-8",
     "access-control-allow-headers": "content-type, authorization, x-csrf-token",
