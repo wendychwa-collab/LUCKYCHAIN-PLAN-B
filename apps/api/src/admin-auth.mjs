@@ -178,11 +178,45 @@ async function createSession(state, admin, res) {
   return session;
 }
 async function ensureOwner(state) {
-  if (state.ownerAdminId && state.admins.some(item => item.id === state.ownerAdminId && item.active)) return false;
-  if (state.admins.length) return false;
   const username = String(process.env.PLANB_OWNER_USERNAME || "").trim().toLowerCase();
   const initialPassword = String(process.env.PLANB_OWNER_INITIAL_PASSWORD || "");
-  if (!/^[a-z0-9][a-z0-9._-]{2,47}$/.test(username) || !validPassword(initialPassword)) return false;
+  const resetToken = String(process.env.PLANB_OWNER_RESET_TOKEN || "");
+  const validCredentials = /^[a-z0-9][a-z0-9._-]{2,47}$/.test(username) && validPassword(initialPassword);
+
+  // A unique, one-time deployment token rotates only the Owner credentials.
+  // Other administrator accounts and all draw/payment data remain untouched.
+  if (resetToken && validCredentials && state.ownerResetTokenDigest !== sha(resetToken)) {
+    let owner = state.admins.find(item => item.id === state.ownerAdminId)
+      || state.admins.find(item => Array.isArray(item.roles) && item.roles.includes("owner"));
+    if (!owner && state.admins.length) return false;
+    if (!owner) {
+      owner = {
+        id: randomUUID(), username, display_name: String(process.env.PLANB_OWNER_DISPLAY_NAME || "平台唯一 Owner"),
+        password_hash: await hashPassword(initialPassword), active: true, must_change_password: true,
+        roles: ["owner", "system_admin"], created_at: new Date().toISOString()
+      };
+      state.admins.push(owner);
+    } else {
+      owner.username = username;
+      owner.display_name = String(process.env.PLANB_OWNER_DISPLAY_NAME || "平台唯一 Owner");
+      owner.password_hash = await hashPassword(initialPassword);
+      owner.active = true;
+      owner.must_change_password = true;
+      owner.roles = ["owner", "system_admin"];
+    }
+    state.ownerAdminId = owner.id;
+    state.sessions = state.sessions.filter(item => item.adminId !== owner.id);
+    state.factors = state.factors.filter(item => item.adminId !== owner.id);
+    state.recoveryCodes = state.recoveryCodes.filter(item => item.adminId !== owner.id);
+    state.ownerResetTokenDigest = sha(resetToken);
+    audit(state, owner, "owner.credentials.reset", { mustChangePassword: true, sessionsRevoked: true, mfaReset: true });
+    await saveState(state);
+    return true;
+  }
+
+  if (state.ownerAdminId && state.admins.some(item => item.id === state.ownerAdminId && item.active)) return false;
+  if (state.admins.length) return false;
+  if (!validCredentials) return false;
   const admin = {
     id: randomUUID(), username, display_name: String(process.env.PLANB_OWNER_DISPLAY_NAME || "平台唯一 Owner"),
     password_hash: await hashPassword(initialPassword), active: true, must_change_password: true,
