@@ -6,10 +6,20 @@ import { calculateCommitment, canonicalJson, PROJECT_ID, MANIFEST_SCHEMA } from 
 
 const [inputPath, publicKeyPath, ownerPrivateKeyPath, releaseAtArg, outputPath] = process.argv.slice(2);
 if (!inputPath || !publicKeyPath || !ownerPrivateKeyPath || !releaseAtArg || !outputPath) {
-  throw new Error("Usage: node scripts/prepare-draw.mjs draw.json public.pem owner-private.asc releaseAt manifest.json");
+  throw new Error("Usage: node scripts/prepare-draw.mjs draw.json public.pem owner-private.asc YYYY-MM-DD manifest.json (21:00 GMT+8)");
 }
-const releaseAt = new Date(releaseAtArg);
+// Accept YYYY-MM-DD and pin it to 21:00:00 Asia/Taipei (UTC+8), or an explicit ISO timestamp.
+const releaseAt = /^\d{4}-\d{2}-\d{2}$/.test(releaseAtArg)
+  ? new Date(releaseAtArg + "T21:00:00+08:00")
+  : new Date(releaseAtArg);
 if (Number.isNaN(releaseAt.getTime()) || releaseAt.getTime() <= Date.now()) throw new Error("releaseAt must be a future timestamp");
+const taipeiClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+}).formatToParts(releaseAt);
+const clock = Object.fromEntries(taipeiClock.map(part => [part.type, part.value]));
+if (clock.hour !== "21" || clock.minute !== "00" || clock.second !== "00") {
+  throw new Error("Draw release must be scheduled for 21:00:00 Asia/Taipei (GMT+8).");
+}
 
 const input = JSON.parse(await readFile(resolve(inputPath), "utf8"));
 const nonce = randomBytes(32).toString("hex");

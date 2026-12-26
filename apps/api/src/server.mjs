@@ -6,6 +6,10 @@ import { fileURLToPath } from "node:url";
 import { randomUUID, timingSafeEqual, createHash } from "node:crypto";
 import * as openpgp from "openpgp";
 import { PROJECT_ID, calculateCommitment, validateEncryptedManifest, verifyOwnerSignature } from "./manifest.mjs";
+import { handleAdminAuthRoute, authorizeAdminSession, recordAdminAudit } from "./admin-auth.mjs";
+import { paginateWalletTickets } from "./history-pagination.mjs";
+import { reconcileTicket } from "./settlement.mjs";
+import { createPostgresStore } from "./postgres-store.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const port = Number(process.env.PORT || 4000);
@@ -20,27 +24,44 @@ const READ_RATE_MAX = Math.max(30, Number(process.env.READ_RATE_MAX || 300));
 const WRITE_RATE_MAX = Math.max(3, Number(process.env.WRITE_RATE_MAX || 10));
 const publicKeyFile = process.env.OWNER_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.OWNER_PUBLIC_KEY_FILE) : "";
 const encryptionPublicKeyFile = process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE ? resolve(repoRoot, process.env.DRAW_ENCRYPTION_PUBLIC_KEY_FILE) : "";
-const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [] };
+const defaultState = { settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" }, draws: [], payments: [], tickets: [], settlements: [] };
+const postgresStore = process.env.DATABASE_URL
+  ? await createPostgresStore({ legacyStatePath: dataFile, defaultState })
+  : null;
+if (process.env.PLANB_REQUIRE_POSTGRES === "true" && !postgresStore) {
+  throw new Error("PLANB_REQUIRE_POSTGRES=true but DATABASE_URL is not configured; refusing ephemeral storage");
+}
 let cryptoWorker;
 let cryptoWorkerStatus = "disabled";
+let drawSyncTimer;
+let storageReady = !postgresStore;
 let mutationQueue = Promise.resolve();
 
 function withMutationLock(task) {
-  const result = mutationQueue.then(task, task);
+  const run = () => postgresStore ? postgresStore.withAdvisoryLock(task) : task();
+  const result = mutationQueue.then(run, run);
   mutationQueue = result.catch(() => {});
   return result;
 }
 
 async function load() {
+  if (postgresStore) {
+    const parsed = await postgresStore.loadState();
+    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [], tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [], settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [] };
+  }
   try {
     const parsed = JSON.parse(await readFile(dataFile, "utf8"));
-    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [] };
+    return { ...structuredClone(defaultState), ...parsed, settings: { ...defaultState.settings, ...(parsed.settings || {}) }, draws: Array.isArray(parsed.draws) ? parsed.draws : [], payments: Array.isArray(parsed.payments) ? parsed.payments : [], tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [], settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [] };
   } catch (error) {
     if (error?.code === "ENOENT") return structuredClone(defaultState);
     throw error;
   }
 }
 async function save(state) {
+  if (postgresStore) {
+    await postgresStore.saveState(state);
+    return;
+  }
   await mkdir(dirname(dataFile), { recursive: true });
   const temp = dataFile + ".tmp-" + randomUUID();
   await writeFile(temp, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600, flag: "wx" });
@@ -93,6 +114,10 @@ function auditWrite(req, res, requestId) {
       remoteAddressHash
     };
     void (async () => {
+      if (postgresStore) {
+        await postgresStore.appendAudit(entry);
+        return;
+      }
       await mkdir(dirname(auditFile), { recursive: true, mode: 0o700 });
       await appendFile(auditFile, JSON.stringify(entry) + "\n", { encoding: "utf8", mode: 0o600 });
     })().catch((error) => console.error("PLAN B audit append failed:", error?.code || "unknown"));
@@ -100,9 +125,13 @@ function auditWrite(req, res, requestId) {
 }
 
 function send(res, status, data) {
+  if (res.headersSent || res.writableEnded) {
+    console.error("PLAN B duplicate response suppressed", { status });
+    return false;
+  }
   const headers = {
     "content-type": "application/json; charset=utf-8",
-    "access-control-allow-headers": "content-type, authorization",
+    "access-control-allow-headers": "content-type, authorization, x-csrf-token",
     "access-control-allow-methods": "GET,POST,PUT,OPTIONS",
     "vary": "Origin",
     "cache-control": "no-store"
@@ -146,6 +175,14 @@ async function verifyReleasedRecord(released) {
   await verifyOwnerSignature(released?.signedManifest, armored, fingerprint);
   const signed = released.signedManifest;
   const metadata = validateEncryptedManifest(signed, { requireFuture: false });
+  const releaseVersion = Number(released.releaseVersion || 1);
+  if (!Number.isInteger(releaseVersion) || releaseVersion < 1 ||
+      Number(signed.releaseVersion || 1) !== releaseVersion ||
+      (releaseVersion === 1 && signed.supersedesVersion != null) ||
+      (releaseVersion > 1 && Number(signed.supersedesVersion) !== releaseVersion - 1) ||
+      (releaseVersion > 1 && Number(released.supersedesVersion) !== releaseVersion - 1)) {
+    throw new Error("Released draw version chain is invalid");
+  }
   if (released?.schema !== "planb.released-draw.v1" || released.project !== PROJECT_ID) throw new Error("Released record schema or project identifier is invalid");
   if (String(released.round) !== metadata.round || String(signed.round) !== metadata.round) throw new Error("Released round does not match signed manifest");
   if (released.scheduledAt !== metadata.releaseAt) throw new Error("Released schedule timestamp does not match signed manifest");
@@ -168,30 +205,119 @@ async function verifyReleasedRecord(released) {
 }
 async function syncCompletedDraws(state) {
   let changed = false;
+  const knownKeys = new Set(state.settlements.map(item => item.idempotencyKey));
   for (const draw of state.draws) {
-    if (draw.status === "completed") continue;
-    const released = await readReleased(draw.round);
-    if (released) {
+    const released = await readReleased(draw.round, draw.releaseVersion || 1);
+    if (!released) continue;
+    if (draw.status !== "completed") {
       draw.status = "completed";
       draw.completedAt = released.releasedAt;
+      changed = true;
+    }
+    for (const ticket of state.tickets.filter(item => String(item.round || "") === String(draw.round))) {
+      const result = reconcileTicket(ticket, {
+        round: String(draw.round),
+        version: Number(draw.releaseVersion || 1),
+        status: "completed",
+        mainNumbers: released.mainNumbers,
+        specialNumber: released.specialNumber
+      });
+      if (knownKeys.has(result.idempotencyKey)) continue;
+      state.settlements.push({
+        ...result,
+        settledAt: new Date().toISOString(),
+        payoutStatus: result.isWinner ? "pending-prize-amount-rule" : "no-prize"
+      });
+      knownKeys.add(result.idempotencyKey);
       changed = true;
     }
   }
   if (changed) await save(state);
   return changed;
 }
-async function readReleased(round) {
+async function readReleased(round, version = 1) {
   const normalizedRound = String(round || "");
-  if (!/^\d{1,32}$/.test(normalizedRound) || BigInt(normalizedRound) <= 0n) throw new Error("Release round identifier is invalid");
+  const releaseVersion = Number(version || 1);
+  if (!/^\d{1,32}$/.test(normalizedRound) || BigInt(normalizedRound) <= 0n ||
+      !Number.isInteger(releaseVersion) || releaseVersion < 1) throw new Error("Release round or version identifier is invalid");
+  const fileName = releaseVersion > 1
+    ? normalizedRound + ".v" + releaseVersion + ".json"
+    : normalizedRound + ".json";
   try {
-    const released = JSON.parse(await readFile(join(releasedDir, normalizedRound + ".json"), "utf8"));
+    const released = JSON.parse(await readFile(join(releasedDir, fileName), "utf8"));
     await verifyReleasedRecord(released);
     return released;
   } catch (error) {
-    if (error?.code === "ENOENT") return null;
+    if (error?.code === "ENOENT") {
+      if (postgresStore) {
+        const durableRelease = await postgresStore.getReleaseRecord(normalizedRound, releaseVersion);
+        if (durableRelease) await verifyReleasedRecord(durableRelease);
+        return durableRelease;
+      }
+      return null;
+    }
     throw error;
   }
 }
+
+const TESTNET_CHAIN_ID = 97;
+const TICKET_PRICE_WEI = 100000000000000n;
+const EVM_ADDRESS = /^0x[a-fA-F0-9]{40}$/;
+const TX_HASH = /^0x[a-fA-F0-9]{64}$/;
+
+async function rpc(method, params = []) {
+  const endpoint = process.env.PLANB_TESTNET_RPC_URL || "https://data-seed-prebsc-1-s1.bnbchain.org:8545";
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!response.ok) throw Object.assign(new Error("BNB Testnet RPC is unavailable"), { statusCode: 503 });
+  const payload = await response.json();
+  if (payload.error) throw Object.assign(new Error("BNB Testnet RPC rejected the verification request"), { statusCode: 503 });
+  return payload.result;
+}
+
+function testnetPaymentConfig() {
+  const paymentAddress = String(process.env.PLANB_TESTNET_PAYMENT_ADDRESS || "").trim();
+  if (!EVM_ADDRESS.test(paymentAddress)) return null;
+  return { chainId: TESTNET_CHAIN_ID, currency: "tBNB", unitPriceWei: TICKET_PRICE_WEI.toString(), paymentAddress };
+}
+
+async function verifyTestnetPayment(input) {
+  const config = testnetPaymentConfig();
+  if (!config) throw Object.assign(new Error("Testnet payment receiver is not configured"), { statusCode: 503 });
+  if (Number(input.chainId) !== TESTNET_CHAIN_ID) throw Object.assign(new Error("Only BNB Testnet (Chain ID 97) is accepted"), { statusCode: 400 });
+  const txHash = String(input.txHash || "").trim();
+  const wallet = String(input.wallet || "").trim();
+  if (!TX_HASH.test(txHash) || !EVM_ADDRESS.test(wallet)) throw Object.assign(new Error("Transaction hash or wallet address is invalid"), { statusCode: 400 });
+  if (!Array.isArray(input.mainNumbers) || input.mainNumbers.length !== 6 ||
+      input.mainNumbers.some((n) => !Number.isInteger(n) || n < 1 || n > 49) ||
+      new Set(input.mainNumbers).size !== 6 ||
+      !Number.isInteger(input.specialNumber) || input.specialNumber < 1 || input.specialNumber > 49 ||
+      input.mainNumbers.includes(input.specialNumber)) {
+    throw Object.assign(new Error("A ticket must contain six unique main numbers and one different special number"), { statusCode: 400 });
+  }
+  const networkChainId = await rpc("eth_chainId");
+  if (BigInt(networkChainId) !== 97n) throw Object.assign(new Error("Configured RPC endpoint is not BNB Testnet; payment rejected"), { statusCode: 503 });
+  const [tx, receipt] = await Promise.all([
+    rpc("eth_getTransactionByHash", [txHash]),
+    rpc("eth_getTransactionReceipt", [txHash])
+  ]);
+  if (!tx || !receipt) throw Object.assign(new Error("Transaction is not yet visible on BNB Testnet"), { statusCode: 409 });
+  if (String(tx.from || "").toLowerCase() !== wallet.toLowerCase()) throw Object.assign(new Error("Transaction sender does not match the submitted wallet"), { statusCode: 400 });
+  if (String(tx.to || "").toLowerCase() !== config.paymentAddress.toLowerCase()) throw Object.assign(new Error("Transaction recipient does not match the configured testnet receiver"), { statusCode: 400 });
+  if (BigInt(tx.value || "0x0") !== TICKET_PRICE_WEI) throw Object.assign(new Error("Payment amount must be exactly 0.0001 tBNB per ticket"), { statusCode: 400 });
+  if (BigInt(receipt.status || "0x0") !== 1n) throw Object.assign(new Error("Testnet payment transaction failed"), { statusCode: 400 });
+  const latestBlock = BigInt(await rpc("eth_blockNumber"));
+  const receiptBlock = BigInt(receipt.blockNumber);
+  if (latestBlock < receiptBlock || latestBlock - receiptBlock < 1n) {
+    throw Object.assign(new Error("Payment needs at least one block confirmation"), { statusCode: 409 });
+  }
+  return { txHash, wallet, paymentAddress: config.paymentAddress, chainId: TESTNET_CHAIN_ID, currency: "tBNB", amountWei: TICKET_PRICE_WEI.toString(), blockNumber: receiptBlock.toString() };
+}
+
 async function enqueueManifest(manifest) {
   const armored = await ownerPublicKey();
   try {
@@ -201,20 +327,14 @@ async function enqueueManifest(manifest) {
     throw error;
   }
   const metadata = validateEncryptedManifest(manifest);
-  const state = await load();
-  if (state.draws.some((draw) => draw.round === metadata.round)) throw Object.assign(new Error("该期数已经存在"), { statusCode: 409 });
-  await mkdir(queueDir, { recursive: true, mode: 0o700 });
-  const target = join(queueDir, metadata.round + ".json");
-  const temp = target + ".tmp-" + process.pid + "-" + Date.now();
-  await writeFile(temp, JSON.stringify(manifest, null, 2), { flag: "wx", mode: 0o600 });
-  try {
-    await link(temp, target);
-  } catch (error) {
-    if (error?.code === "EEXIST") throw Object.assign(new Error("该期数已经进入开奖队列"), { statusCode: 409 });
-    throw error;
-  } finally {
-    await unlink(temp).catch(() => {});
+  if (Number(manifest.releaseVersion || 1) !== 1 || manifest.supersedesVersion != null) {
+    throw Object.assign(new Error("Initial draw submissions must use releaseVersion 1 without a superseded version"), { statusCode: 400 });
   }
+  const originalState = await load();
+  if (originalState.draws.some((draw) => draw.round === metadata.round)) {
+    throw Object.assign(new Error("该期数已经存在"), { statusCode: 409 });
+  }
+
   const draw = {
     round: metadata.round,
     commitment: metadata.commitment,
@@ -222,14 +342,33 @@ async function enqueueManifest(manifest) {
     status: "scheduled",
     createdAt: new Date().toISOString()
   };
-  state.draws.unshift(draw);
+  const nextState = structuredClone(originalState);
+  nextState.draws.unshift(draw);
+  await mkdir(queueDir, { recursive: true, mode: 0o700 });
+  const target = join(queueDir, metadata.round + ".json");
+  const temp = target + ".tmp-" + process.pid + "-" + Date.now();
+  await writeFile(temp, JSON.stringify(manifest, null, 2), { flag: "wx", mode: 0o600 });
+  let stateSaved = false;
+  let queueSaved = false;
   try {
-    await save(state);
+    await save(nextState);
+    stateSaved = true;
+    if (postgresStore) {
+      await postgresStore.saveQueuedManifest(metadata.round, manifest);
+      queueSaved = true;
+    }
+    await link(temp, target);
+    return draw;
   } catch (error) {
-    await unlink(target).catch(() => {});
+    if (queueSaved) await postgresStore.rejectQueuedManifest(metadata.round).catch(() => {});
+    if (stateSaved) await save(originalState).catch(() => {});
+    if (error?.code === "EEXIST") {
+      throw Object.assign(new Error("该期数已经进入开奖队列"), { statusCode: 409 });
+    }
     throw error;
+  } finally {
+    await unlink(temp).catch(() => {});
   }
-  return draw;
 }
 
 const server = createServer(async (req, res) => {
@@ -238,6 +377,9 @@ const server = createServer(async (req, res) => {
   res.setHeader("x-request-id", requestId);
   auditWrite(req, res, requestId);
   try {
+    if (!storageReady && req.url !== "/health") {
+      return send(res, 503, { error: "Durable storage initialization is incomplete; requests are temporarily disabled" });
+    }
     const retryAfter = rateLimit(req);
     if (retryAfter !== null) {
       res.setHeader("retry-after", String(retryAfter));
@@ -245,15 +387,276 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "OPTIONS") return send(res, 204, {});
     const url = new URL(req.url || "/", "http://localhost");
+    if (await handleAdminAuthRoute(req, res, url, send, body)) return;
+
+    if (url.pathname === "/api/v1/draws/encryption-key" && req.method === "GET") {
+      if (!encryptionPublicKeyFile) return send(res, 503, { error: "Draw encryption public key is not configured" });
+      const publicKeyPem = await readFile(encryptionPublicKeyFile, "utf8");
+      return send(res, 200, { algorithm: "RSA-OAEP-256", keyType: "RSA-3072", publicKeyPem });
+    }
+
+    const correctionMatch = url.pathname.match(/^\/api\/v1\/admin\/draws\/(\d{1,32})\/corrections$/);
+    if (correctionMatch && req.method === "POST") {
+      const origin = String(req.headers.origin || "");
+      if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
+      const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!access.ok) return send(res, access.status, { message: access.message });
+      if (!postgresStore) return send(res, 503, { message: "更正版本必須使用持久化 PostgreSQL；目前暫不接受更正。" });
+      const input = await body(req);
+      const manifest = input.manifest;
+      const reason = String(input.reason || "").trim();
+      const round = String(correctionMatch[1]);
+      if (reason.length < 8 || reason.length > 500) {
+        return send(res, 400, { message: "更正原因必須為 8–500 個字元。" });
+      }
+      if (!manifest || typeof manifest !== "object" || String(manifest.round) !== round) {
+        return send(res, 400, { message: "更正 manifest 的期號必須與指定期號一致。" });
+      }
+      try {
+        await verifyOwnerSignature(manifest, await ownerPublicKey(), process.env.OWNER_PUBLIC_KEY_FINGERPRINT);
+      } catch {
+        return send(res, 401, { message: "OWNER PGP 簽名驗證失敗。" });
+      }
+      const metadata = validateEncryptedManifest(manifest);
+      const releaseAt = Date.parse(metadata.releaseAt);
+      const timeParts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+      }).formatToParts(new Date(releaseAt));
+      const clock = Object.fromEntries(timeParts.map(part => [part.type, part.value]));
+      if (clock.hour !== "21" || clock.minute !== "00" || clock.second !== "00") {
+        return send(res, 400, { message: "更正版本也必須安排在台北時間 GMT+8 每日 21:00:00 釋出。" });
+      }
+      const version = Number(manifest.releaseVersion);
+      const supersedesVersion = Number(manifest.supersedesVersion);
+      if (!Number.isInteger(version) || version < 2 || !Number.isInteger(supersedesVersion) ||
+          supersedesVersion !== version - 1) {
+        return send(res, 400, { message: "更正版本必須明確標記 releaseVersion 與 supersedesVersion。" });
+      }
+      return await withMutationLock(async () => {
+        const state = await load();
+        const draw = state.draws.find(item => String(item.round) === round);
+        if (!draw || draw.status !== "completed") return send(res, 409, { message: "只有已正式釋出的期數才能提交更正。" });
+        const currentVersion = Number(draw.releaseVersion || 1);
+        if (currentVersion !== supersedesVersion || version !== currentVersion + 1) {
+          return send(res, 409, { message: "更正版本不是目前正式版本的下一版；請重新載入期數狀態。" });
+        }
+        const currentRelease = await readReleased(round, currentVersion);
+        if (!currentRelease) return send(res, 409, { message: "找不到目前正式釋出的版本，拒絕建立更正。" });
+        const target = join(queueDir, round + ".v" + version + ".json");
+        const temp = target + ".tmp-" + process.pid + "-" + Date.now();
+        await mkdir(queueDir, { recursive: true, mode: 0o700 });
+        await writeFile(temp, JSON.stringify(manifest, null, 2), { flag: "wx", mode: 0o600 });
+        try {
+          const queued = await postgresStore.queueCorrection({
+            round, fromVersion: currentVersion, toVersion: version, reason, manifest,
+            actorId: access.session?.userId || access.session?.username || "owner"
+          });
+          try { await link(temp, target); }
+          catch (error) {
+            if (error?.code !== "EEXIST") throw error;
+            const existing = JSON.parse(await readFile(target, "utf8"));
+            if (existing.commitment?.value !== manifest.commitment?.value) throw error;
+          }
+          await recordAdminAudit(req, "draw.correction.queued", {
+            round, fromVersion: currentVersion, toVersion: version, reason,
+            commitment: manifest.commitment.value
+          });
+          return send(res, 202, { message: "更正版本已加入 SoftHSM 加密佇列；原始版本保留不變。", correction: queued });
+        } catch (error) {
+          await postgresStore.restoreQueuedFiles(queueDir).catch(() => {});
+          throw error;
+        } finally {
+          await unlink(temp).catch(() => {});
+        }
+      });
+    }
+
+    if (url.pathname === "/api/v1/admin/prize-rules" && req.method === "GET") {
+      const origin = String(req.headers.origin || "");
+      if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
+      const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!access.ok) return send(res, access.status, { message: access.message });
+      if (!postgresStore) return send(res, 200, { current: null, latest: null, storage: "json-ephemeral" });
+      return send(res, 200, { current: await postgresStore.getActivePrizeRule(), latest: await postgresStore.getLatestPrizeRule(), storage: "postgresql" });
+    }
+    if (url.pathname === "/api/v1/admin/prize-rules" && req.method === "POST") {
+      const origin = String(req.headers.origin || "");
+      if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
+      const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!access.ok) return send(res, access.status, { message: access.message });
+      if (!postgresStore) return send(res, 503, { message: "奖金规则需要持久化 PostgreSQL。" });
+      const input = await body(req);
+      const saved = await withMutationLock(() => postgresStore.createPrizeRuleVersion({
+        firstPrizeMultiplier: input.firstPrizeMultiplier,
+        secondPrizeMultiplier: input.secondPrizeMultiplier,
+        actorId: access.session?.userId || access.session?.username || "owner"
+      }));
+      await recordAdminAudit(req, "draw.prize-rules.created", { version: saved.version, rulePayload: saved.rulePayload });
+      return send(res, 201, { message: "新的不可变奖金规则版本已生效；只影响之后购买的注单。", rule: saved });
+    }
+
+    if (url.pathname === "/api/v1/admin/draws" && req.method === "GET") {
+      const origin = String(req.headers.origin || "");
+      if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
+      const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!access.ok) return send(res, access.status, { message: access.message });
+      const state = await withMutationLock(async () => {
+        const current = await load();
+        await syncCompletedDraws(current);
+        return current;
+      });
+      const draws = [];
+      for (const item of state.draws) {
+        const released = item.status === "completed" ? await readReleased(item.round, item.releaseVersion || 1) : null;
+        draws.push({
+          round: item.round, commitment: item.commitment, scheduledAt: item.scheduledAt,
+          status: released ? "completed" : item.status, releaseVersion: Number(item.releaseVersion || 1),
+          correctionPending: Boolean(item.correctionPending), createdAt: item.createdAt,
+          ...(released ? { mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt } : {})
+        });
+      }
+      return send(res, 200, { draws });
+    }
+
+    if (url.pathname === "/api/v1/admin/draws" && req.method === "POST") {
+      const origin = String(req.headers.origin || "");
+      if (origin && !allowedCorsOrigins.has(origin)) return send(res, 403, { message: "管理請求來源未獲允許。" });
+      const access = await authorizeAdminSession(req, { owner: true, requireFreshMfa: true });
+      if (!access.ok) return send(res, access.status, { message: access.message });
+      const input = await body(req);
+      if (!input.manifest || typeof input.manifest !== "object") {
+        return send(res, 400, { message: "請上傳線下產生的 PGP 簽名加密 manifest JSON；後台不接收明文開獎號碼。" });
+      }
+      const releaseAt = Date.parse(input.manifest.releaseAt || "");
+      if (!Number.isFinite(releaseAt)) return send(res, 400, { message: "加密檔案缺少有效的 releaseAt 開獎時間。" });
+      const timeParts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+      }).formatToParts(new Date(releaseAt));
+      const clock = Object.fromEntries(timeParts.map(part => [part.type, part.value]));
+      if (clock.hour !== "21" || clock.minute !== "00" || clock.second !== "00") {
+        return send(res, 400, { message: "開獎時間必須是台北時間 GMT+8 每日 21:00:00；請重新產生並簽署加密檔案。" });
+      }
+      const draw = await withMutationLock(() => enqueueManifest(input.manifest));
+      await recordAdminAudit(req, "draw.manifest.queued", {
+        round: draw.round, scheduledAt: draw.scheduledAt, commitment: draw.commitment,
+        encryption: "RSA-OAEP-256+A256GCM", signature: "OpenPGP-detached"
+      });
+      return send(res, 201, { message: "已驗證 OWNER 簽名並加入 SoftHSM 定時解密佇列。", draw });
+    }
+
     if (req.method === "GET" && url.pathname === "/health") {
       const workerRequired = process.env.START_CRYPTO_WORKER === "true";
       const healthy = !workerRequired || cryptoWorkerStatus === "running";
-      return send(res, healthy ? 200 : 503, {
-        ok: healthy,
+      const ready = healthy && storageReady;
+      return send(res, ready ? 200 : 503, {
+        ok: ready,
         service: "luckychain-plan-b-api",
         mode: "signed-encrypted-draws",
         cryptoWorker: cryptoWorkerStatus,
-        version: "0.4.0"
+        storage: postgresStore ? "postgresql" : "json-ephemeral",
+        storageReady,
+        version: "0.5.0"
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/api/v1/testnet/payments/config") {
+      const config = testnetPaymentConfig();
+      if (!config) return send(res, 503, { error: "Testnet payment receiver is not configured" });
+      return send(res, 200, config);
+    }
+    if (req.method === "GET" && url.pathname === "/api/v1/testnet/wallet/summary") {
+      const wallet = String(url.searchParams.get("wallet") || "").trim();
+      if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });
+      const state = await withMutationLock(async () => {
+        const current = await load();
+        await syncCompletedDraws(current);
+        return current;
+      });
+      const walletTickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());
+      const history = paginateWalletTickets(walletTickets, url);
+      const settlementByTicket = new Map(state.settlements
+        .filter(item => walletTickets.some(ticket => ticket.ticketId === item.ticketId))
+        .sort((a, b) => String(a.settledAt).localeCompare(String(b.settledAt)))
+        .map(item => [item.ticketId, item]));
+      let balanceWei = null;
+      try { balanceWei = await rpc("eth_getBalance", [wallet, "latest"]); } catch {}
+      const wei = balanceWei === null ? null : BigInt(balanceWei || "0x0");
+      const whole = wei === null ? null : wei / 1000000000000000000n;
+      const fraction = wei === null ? null : (wei % 1000000000000000000n).toString().padStart(18, "0").slice(0, 8);
+      return send(res, 200, {
+        wallet,
+        chainId: TESTNET_CHAIN_ID,
+        currency: "tBNB",
+        balanceWei: wei === null ? null : wei.toString(),
+        balance: wei === null ? null : whole.toString() + "." + fraction,
+        balanceAvailable: wei !== null,
+        purchaseCount: history.totalCount,
+        purchases: history.items.map(ticket => ({ ...ticket, settlement: settlementByTicket.get(ticket.ticketId) || null })),
+        nextCursor: history.nextCursor,
+        pageSize: history.limit
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/api/v1/testnet/tickets") {
+      const wallet = String(url.searchParams.get("wallet") || "").trim();
+      if (!EVM_ADDRESS.test(wallet)) return send(res, 400, { error: "A valid wallet address is required" });
+      const state = await withMutationLock(async () => {
+        const current = await load();
+        await syncCompletedDraws(current);
+        return current;
+      });
+      const walletTickets = state.tickets.filter((ticket) => ticket.payment?.wallet?.toLowerCase() === wallet.toLowerCase());
+      const history = paginateWalletTickets(walletTickets, url);
+      const settlementByTicket = new Map(state.settlements
+        .filter(item => walletTickets.some(ticket => ticket.ticketId === item.ticketId))
+        .sort((a, b) => String(a.settledAt).localeCompare(String(b.settledAt)))
+        .map(item => [item.ticketId, item]));
+      return send(res, 200, {
+        tickets: history.items.map(ticket => ({ ...ticket, settlement: settlementByTicket.get(ticket.ticketId) || null })),
+        totalCount: history.totalCount,
+        nextCursor: history.nextCursor,
+        pageSize: history.limit
+      });
+    }
+    if (req.method === "POST" && url.pathname === "/api/v1/testnet/payments/verify") {
+      const input = await body(req);
+      // Reject unsupported networks before checking draw availability or transaction state.
+      // A BNB mainnet request is always a client validation error (400), even when no
+      // scheduled testnet round is currently accepting tickets.
+      if (Number(input.chainId) !== TESTNET_CHAIN_ID) {
+        return send(res, 400, { error: "Only BNB Testnet (Chain ID 97) is accepted" });
+      }
+      return await withMutationLock(async () => {
+        const txHash = String(input.txHash || "").toLowerCase();
+        const state = await load();
+        const existing = state.payments.find((payment) => payment.txHash === txHash);
+        if (existing) return send(res, 409, { error: "This transaction has already been used for a ticket", ticketId: existing.ticketId });
+        // Bind each paid ticket to the next scheduled round at purchase time.
+        // Never infer a round later from the current homepage display.
+        const assignedDraw = state.draws
+          .filter((draw) => draw.status === "scheduled")
+          .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0];
+        if (!assignedDraw) return send(res, 409, { error: "目前沒有可接受投注的已排定期數，請稍後再試。" });
+        const activePrizeRule = postgresStore ? await postgresStore.getActivePrizeRule() : null;
+        if (postgresStore && !activePrizeRule) {
+          return send(res, 503, { error: "尚未設定有效的一獎及二獎倍率；為避免投注後無法計算獎金，暫停接受新注單。" });
+        }
+        const verified = await verifyTestnetPayment(input);
+        const ticket = {
+          ticketId: randomUUID(),
+          round: assignedDraw.round,
+          drawScheduledAt: assignedDraw.scheduledAt,
+          mainNumbers: [...input.mainNumbers].sort((a, b) => a - b),
+          specialNumber: input.specialNumber,
+          payment: verified,
+          oddsSnapshot: activePrizeRule?.rulePayload || { status: "payout-odds-not-configured", lockedAtPurchase: true },
+          prizeRuleVersion: activePrizeRule?.version ?? null,
+          rulesVersion: "planb-draw-rules-v1",
+          createdAt: new Date().toISOString(),
+          status: "testnet-paid"
+        };
+        state.payments.unshift({ txHash: verified.txHash.toLowerCase(), ticketId: ticket.ticketId, wallet: verified.wallet.toLowerCase(), createdAt: ticket.createdAt });
+        state.tickets.unshift(ticket);
+        await save(state);
+        return send(res, 201, ticket);
       });
     }
     if (req.method === "GET" && url.pathname === "/api/crypto/public-key") {
@@ -303,7 +706,7 @@ const server = createServer(async (req, res) => {
       });
       const draws = [];
       for (const item of state.draws) {
-        const released = await readReleased(item.round);
+        const released = await readReleased(item.round, item.releaseVersion || 1);
         if (!released && item.status === "completed") throw new Error("Completed draw release record is missing");
         draws.push(released ? { ...item, brandName: state.settings.brandName, status: "completed", mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt } : { ...item, brandName: state.settings.brandName });
       }
@@ -315,8 +718,17 @@ const server = createServer(async (req, res) => {
         await syncCompletedDraws(current);
         return current;
       });
-      const next = state.draws.filter((d) => d.status === "scheduled").sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0] || null;
-      return send(res, 200, next);
+      const todayTaipei = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
+      const completedToday = state.draws
+        .filter(d => d.status === "completed" && new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date(d.scheduledAt)) === todayTaipei)
+        .sort((a, b) => Date.parse(b.scheduledAt) - Date.parse(a.scheduledAt))[0];
+      const nextScheduled = state.draws.filter((d) => d.status === "scheduled").sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0];
+      const selected = completedToday || nextScheduled || null;
+      if (selected?.status === "completed") {
+        const released = await readReleased(selected.round, selected.releaseVersion || 1);
+        return send(res, 200, released ? { ...selected, mainNumbers: released.mainNumbers, specialNumber: released.specialNumber, releasedAt: released.releasedAt } : null);
+      }
+      return send(res, 200, selected);
     }
     if (req.method === "POST" && url.pathname === "/api/draws") {
       const authError = adminAuthError(req);
@@ -334,7 +746,7 @@ const server = createServer(async (req, res) => {
         const state = await load();
         const draw = state.draws.find((item) => item.round === round);
         if (!draw) return send(res, 404, { error: "找不到该期数" });
-        const released = await readReleased(round);
+        const released = await readReleased(round, draw.releaseVersion || 1);
         if (!released) return send(res, 409, { error: "Worker 尚未释放经过签名及 commitment 验证的开奖结果" });
         draw.status = "completed";
         draw.completedAt = released.releasedAt;
@@ -346,12 +758,58 @@ const server = createServer(async (req, res) => {
   } catch (error) {
     const status = error?.statusCode || 500;
     if (status >= 500) console.error("PLAN B API request failed:", error);
+    // A handler may fail after it has already written its response. Never try
+    // to send a second set of headers: that throws ERR_HTTP_HEADERS_SENT and
+    // can terminate the API process, invalidating every in-memory session.
+    if (res.headersSent) {
+      console.error("PLAN B API handler failed after response headers were sent.");
+      if (!res.writableEnded) res.end();
+      return;
+    }
     return send(res, status, { error: status >= 500 ? "Internal server error" : (error?.message || "Request failed") });
   }
 });
 
-server.listen(port, "0.0.0.0", () => {
+server.listen(port, "0.0.0.0", async () => {
   console.log(`PLAN B API listening on :${port}`);
+  if (postgresStore) {
+    try {
+      const imported = await postgresStore.importQueueFiles(queueDir);
+      const restored = await postgresStore.restoreQueuedFiles(queueDir);
+      console.log("Imported " + imported + " legacy queue manifest(s); restored " + restored + " durable queued manifest(s).");
+      await mkdir(releasedDir, { recursive: true, mode: 0o700 });
+      for (const file of (await readdir(releasedDir)).filter(name => /^\d{1,32}(?:\.v(?:[2-9]|[1-9]\d+))?\.json$/.test(name))) {
+        const record = JSON.parse(await readFile(join(releasedDir, file), "utf8"));
+        const round = String(record.round || "");
+        const version = Number(record.releaseVersion || 1);
+        const expectedFile = version > 1 ? round + ".v" + version + ".json" : round + ".json";
+        if (!/^\d{1,32}$/.test(round) || !Number.isInteger(version) || version < 1 || file !== expectedFile) {
+          throw new Error("Released draw filename and version metadata do not match");
+        }
+        await verifyReleasedRecord(record);
+        await postgresStore.withAdvisoryLock(async () => {
+          await postgresStore.saveReleaseRecord(round, version, record);
+          await postgresStore.reconcileRound(round, version, record);
+        });
+      }
+      await postgresStore.saveState(await postgresStore.loadState());
+      storageReady = true;
+    } catch (error) {
+      console.error("Unable to restore durable draw queue:", error?.message || "unknown");
+      cryptoWorkerStatus = "error";
+      storageReady = false;
+    }
+  }
+  if (!storageReady) return;
+  const syncReleasedDraws = () => withMutationLock(async () => {
+    const state = await load();
+    await syncCompletedDraws(state);
+  }).catch(error => console.error("PLAN B scheduled draw reconciliation failed:", error?.message || "unknown"));
+  if (!postgresStore) {
+    void syncReleasedDraws();
+    drawSyncTimer = setInterval(syncReleasedDraws, 5000);
+    drawSyncTimer.unref?.();
+  }
   if (process.env.START_CRYPTO_WORKER === "true") {
     cryptoWorkerStatus = "starting";
     const workerPath = resolve(repoRoot, "apps/crypto-worker/src/worker.mjs");
@@ -378,8 +836,12 @@ server.listen(port, "0.0.0.0", () => {
 });
 
 function shutdown() {
+  if (drawSyncTimer) clearInterval(drawSyncTimer);
   cryptoWorker?.kill("SIGTERM");
-  server.close(() => process.exit(0));
+  server.close(async () => {
+    await postgresStore?.close().catch(() => {});
+    process.exit(0);
+  });
   setTimeout(() => process.exit(1), 10000).unref();
 }
 process.on("SIGTERM", shutdown);

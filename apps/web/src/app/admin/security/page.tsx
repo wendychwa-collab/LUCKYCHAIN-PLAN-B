@@ -19,9 +19,6 @@ export default function AdminSecurityPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
 
   const request = useCallback(async (path: string, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
@@ -79,20 +76,6 @@ export default function AdminSecurityPage() {
     finally { setBusy(false); }
   }
 
-  async function changePassword(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(""); setNotice("");
-    try {
-      if (newPassword !== confirmPassword) throw new Error("兩次輸入的新密碼不一致。");
-      await request("/api/v1/admin/auth/change-password", {
-        method: "POST",
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-      setCurrentPassword(""); setNewPassword(""); setConfirmPassword("");
-      setNotice("密碼已更新，其他管理員 Session 已撤銷。");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "密碼更新失敗"); }
-    finally { setBusy(false); }
-  }
-
   const verifiedCount = factors.filter((factor) => factor.verified_at).length;
 
   return (
@@ -106,21 +89,10 @@ export default function AdminSecurityPage() {
       <section className="admin-intro">
         <div className="admin-eyebrow">CONTROL ROOM / SECURITY SETTINGS</div>
         <h1>管理員安全設定</h1>
-        <p>正式環境必須先完成 MFA 綁定才能進入營運功能。啟用後，每次登入都需要第二階段驗證，管理 Session 的 MFA 時效為 15 分鐘。</p>
+        <p>所有環境都必須先完成 MFA 綁定才能進入營運功能。啟用後，每次登入都需要第二階段驗證；涉及 Owner 權限管理的操作要求最近 15 分鐘內完成 MFA。</p>
       </section>
 
 
-      <section className="admin-dashboard-panel">
-        <div className="admin-dashboard-head"><div><span className="admin-card-kicker">PASSWORD ROTATION</span><h2>修改管理員密碼</h2></div></div>
-        <form className="admin-inline-form" onSubmit={changePassword}>
-          <div className="admin-form-grid">
-            <label className="wide">目前密碼<input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required maxLength={256} /></label>
-            <label>新密碼（至少 12 個字元）<input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required minLength={12} maxLength={256} /></label>
-            <label>確認新密碼<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required minLength={12} maxLength={256} /></label>
-          </div>
-          <button className="admin-action-button" type="submit" disabled={busy}>更新密碼並撤銷其他 Session</button>
-        </form>
-      </section>
       <section className="admin-dashboard-panel">
         <div className="admin-dashboard-head"><div><span className="admin-card-kicker">AUTHENTICATOR FACTORS</span><h2>雙重驗證裝置</h2></div><span className="admin-status-chip">{verifiedCount > 0 ? "MFA 已啟用" : "尚未啟用"}</span></div>
         {loading && <div className="admin-dashboard-message">正在讀取安全設定…</div>}

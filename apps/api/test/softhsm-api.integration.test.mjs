@@ -10,6 +10,7 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
   const apiDir = fileURLToPath(new URL("..", import.meta.url));
   const repoRoot = resolve(apiDir, "../..");
   const workerDir = join(repoRoot, "apps/crypto-worker");
+  const testClockPath = join(workerDir, "test", "test-clock.mjs");
   const root = await mkdtemp(join(tmpdir(), "planb-api-softhsm-"));
   const tokenDir = join(root, "tokens");
   const confDir = join(root, "softhsm");
@@ -52,9 +53,22 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
     const drawPath = join(root, "draw.json");
     const manifestPath = join(queueDir, "20261229.json");
     await writeFile(drawPath, JSON.stringify({ round: "20261229", mainNumbers: [3, 8, 16, 22, 31, 45], specialNumber: 19 }));
-    const releaseAt = new Date(Date.now() + 6500).toISOString();
-    run(process.execPath, ["scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
-      env: { ...env, OWNER_TEST: "1" }
+    // The signed timestamp remains exactly 21:00 Asia/Taipei. Accelerate only
+    // the test child processes via NODE_OPTIONS; production time checks stay intact.
+    const nextTaipeiDay = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const releaseDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit"
+    }).format(nextTaipeiDay);
+    const releaseAtDate = new Date(releaseDate + "T21:00:00+08:00");
+    assert.ok(releaseAtDate.getTime() > Date.now(), "test release must be in the future");
+    const releaseAt = releaseAtDate.toISOString();
+    const acceleratedEnv = {
+      ...env,
+      NODE_OPTIONS: "--import=" + testClockPath,
+      PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 3500)
+    };
+    run(process.execPath, ["--import", join(workerDir, "test", "test-clock-now-only.mjs"), "scripts/prepare-draw.mjs", drawPath, join(keysDir, "draw-encryption-public.pem"), join(keysDir, "test-owner-private.asc"), releaseAt, manifestPath], {
+      env: { ...acceleratedEnv, OWNER_TEST: "1", PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 3500) }
     });
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
     await rm(manifestPath);
@@ -69,7 +83,9 @@ test("API hands an OWNER-signed encrypted draw to its managed SoftHSM Worker", {
         OWNER_PUBLIC_KEY_FILE: join(keysDir, "test-owner-public.asc"),
         OWNER_PUBLIC_KEY_FINGERPRINT: fingerprint,
         DRAW_ENCRYPTION_PUBLIC_KEY_FILE: join(keysDir, "draw-encryption-public.pem"),
-        START_CRYPTO_WORKER: "true"
+        START_CRYPTO_WORKER: "true",
+        NODE_OPTIONS: "--import=" + testClockPath,
+        PLANB_TEST_CLOCK_BASE_MS: String(releaseAtDate.getTime() - 3500)
       },
       stdio: ["ignore", "pipe", "pipe"]
     });

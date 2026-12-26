@@ -95,7 +95,7 @@ export default function HomePage() {
   const t = (value: string) => translateSiteText(value, locale);
   const [now, setNow] = useState(() => new Date(0));
   const [countdown, setCountdown] = useState(0);
-  const [prizePool, setPrizePool] = useState<{poolDate:string;snapshot:null|{amount:string;currency_code:string;created_at:string;source_note:string};verifiedOnChain:boolean}|null>(null);
+  const [prizePool, setPrizePool] = useState<{poolDate:string;mode?:"manual"|"wallet";walletAddress?:string;snapshot:null|{amount:string;currency_code:string;created_at:string;source_note:string};verifiedOnChain:boolean;message?:string}|null>(null);
   const [rolling, setRolling] = useState(false);
   const [scheduledDraw, setScheduledDraw] = useState<ScheduledDraw | null>(null);
   const scheduledNumbers = useMemo(() => scheduledDraw ? [...scheduledDraw.mainNumbers, scheduledDraw.specialNumber] : undefined, [scheduledDraw]);
@@ -164,7 +164,7 @@ export default function HomePage() {
     const update = () => {
       const current = new Date();
       setNow(current);
-      const target = scheduledDraw ? Date.parse(scheduledDraw.scheduledAt) : nextDrawAt(current);
+      const target = scheduledDraw?.status === "scheduled" ? Date.parse(scheduledDraw.scheduledAt) : nextDrawAt(current);
       setCountdown(Math.max(0, target - current.getTime()));
     };
     update();
@@ -176,7 +176,16 @@ export default function HomePage() {
 
   useEffect(() => { let active = true; const loadNext = () => fetch(PLAN_B_API + "/api/draws/next", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active) setScheduledDraw(data); }).catch(() => {}); void loadNext(); const timer = window.setInterval(loadNext, 15000); return () => { active = false; window.clearInterval(timer); }; }, []);
 
-  useEffect(() => { let active = true; fetch("/api/v1/prize-pool/current", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active && data) setPrizePool(data); }).catch(() => { if (active) setPrizePool(null); }); return () => { active = false; }; }, []);
+  useEffect(() => {
+    let active = true;
+    const loadPrizePool = () => fetch("/api/v1/prize-pool/current", { cache: "no-store" })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => { if (active && data) setPrizePool(data); })
+      .catch(() => { if (active) setPrizePool(null); });
+    void loadPrizePool();
+    const timer = window.setInterval(loadPrizePool, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
 
   return (
     <main className="lc-home" data-locale-managed="true">
@@ -196,7 +205,7 @@ export default function HomePage() {
           <section className="lc-prize-pool lc-prize-pool-compact" aria-label={t("今日獎池公開資訊")}>
             <div><span className="lc-prize-kicker">{locale === "en" ? "TODAY'S PRIZE POOL" : locale === "zh-CN" ? "今日奖池" : "今日獎池"}</span><h2>{t("今日獎池")}</h2><p>{prizePool?.snapshot ? t(prizePool.snapshot.source_note) : t("今日獎池資料尚未公布，請留意官方更新。")}</p></div>
             <div className="lc-prize-amount"><strong>{prizePool?.snapshot ? Number(prizePool.snapshot.amount).toLocaleString("en-US",{maximumFractionDigits:8}) : "—"}</strong><b>{prizePool?.snapshot?.currency_code ?? t("待公布")}</b><small>{prizePool?.snapshot ? t("最後更新 ") + new Date(prizePool.snapshot.created_at).toLocaleString(locale === "en" ? "en-SG" : locale === "zh-CN" ? "zh-CN" : "zh-TW",{timeZone:"Asia/Taipei",hour12:false}) : t("尚無今日資料")}</small></div>
-            <div className="lc-prize-proof">{t("管理員公布快照 · 非鏈上餘額證明")}</div>
+            <div className="lc-prize-proof">{prizePool?.verifiedOnChain ? t("BNB 測試網鏈上即時餘額 · 每 15 秒更新") : t("管理員公布快照 · 非鏈上餘額證明")}</div>
           </section>
           <div className="lc-side-heading"><span>{locale === "en" ? "PREVIOUS DRAWS" : locale === "zh-CN" ? "往期开奖" : "往期開獎"}</span><h2>{t("往期開獎紀錄")}</h2></div>
           {historyItems.map((item) => <article className="lc-history-item" key={item.round}><div><b>{t(item.round)}</b><small>{t(item.date)}</small></div><strong>{item.result}</strong><span>{t(item.status)}</span></article>)}
