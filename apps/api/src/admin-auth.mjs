@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 const scryptAsync = promisify(scrypt);
 const COOKIE = "__Host-planb_admin_session";
 const SESSION_MS = 8 * 60 * 60 * 1000;
-const MFA_FRESH_MS = 15 * 60 * 1000;
+const MFA_FRESH_MS = SESSION_MS; // One MFA verification remains valid for the full 8-hour admin session.
 const ALLOWED_ROLES = new Set(["draw_operator", "special_custodian", "security_auditor"]);
 const stateFile = resolve(process.env.PLANB_ADMIN_AUTH_FILE || (process.env.PLANB_PERSISTENT_DIR ? `${process.env.PLANB_PERSISTENT_DIR}/admin-auth.json` : "./data/admin-auth.json"));
 let mutationQueue = Promise.resolve();
