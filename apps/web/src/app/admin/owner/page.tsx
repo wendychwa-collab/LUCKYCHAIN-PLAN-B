@@ -102,7 +102,8 @@ export default function AdminOwnerPage() {
         <p>只有 Owner 可以建立管理員、管理一般角色，以及發起 system_admin 升權申請。</p>
         <Link className="admin-action-button" href="/admin/users">前往管理員與權限 ↗</Link>
         <div className="admin-quick-link-grid">
-          <Link href="/admin/owner/manual-special"><b>Owner 人工特碼輸入</b><span>按獎期提交 PGP 簽名及加密特碼 ↗</span></Link>
+          <Link href="/admin/draws"><b>Owner 完整開獎輸入與發布</b><span>輸入六個平码與一個特码的離線加密 manifest；Owner + MFA 驗證後送入 SoftHSM 21:00 GMT+8 排程 ↗</span></Link>
+          <Link href="/admin/owner/manual-special"><b>Owner 人工特碼備援</b><span>僅供特碼緊急備援；不取代完整七號碼正式開獎流程 ↗</span></Link>
           <Link href="/admin/special-fallback/signer"><b>唯一 PGP 簽名者</b><span>註冊、輪替及緊急恢復唯一簽名公鑰 ↗</span></Link>
           <Link href="/admin/owner/special-fallback"><b>特碼緊急自動備援</b><span>由唯一 Owner 管理啟用狀態與 Worker 健康情況 ↗</span></Link>
         </div>

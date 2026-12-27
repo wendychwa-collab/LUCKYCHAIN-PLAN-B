@@ -51,3 +51,31 @@ Test PINs and generated keys are disposable. Never reuse them.
 - `QUEUE_DIR`, `RELEASED_DIR`, `PLANB_DATA_FILE`
 
 Never commit `.env`, token files, PINs, private keys, real draw data, or production release records.
+
+
+## Admin draw release workflow (test staging)
+
+The admin UI accepts only a signed encrypted manifest JSON. It never accepts plaintext draw numbers.
+
+1. Retrieve the current RSA draw-encryption public key from `GET /api/v1/draws/encryption-key` and save its `publicKeyPem` value as `draw-encryption-public.pem`.
+2. On an offline computer, create a local `draw.json` file containing the six main numbers and one special number:
+   ```json
+   {
+     "round": "2026122301",
+     "mainNumbers": [3, 8, 14, 22, 31, 46],
+     "specialNumber": 19
+   }
+   ```
+   The values above are examples only. Do not use example numbers for a real draw.
+3. Use the OWNER PGP private key that matches the pinned server OWNER public-key fingerprint. Keep this private key offline.
+4. Generate the encrypted manifest. Pass the Taipei draw date (YYYY-MM-DD); the script pins it to 21:00:00 Asia/Taipei:
+   ```bash
+   OWNER_PRIVATE_KEY_PASSPHRASE='your-local-passphrase' node apps/crypto-worker/scripts/prepare-draw.mjs draw.json draw-encryption-public.pem owner-private.asc 2026-12-23 draw-manifest.json
+   ```
+5. Sign in as the unique Owner, complete a fresh MFA verification, open `/admin/draws`, and upload `draw-manifest.json`.
+6. The API verifies the pinned OWNER signature, encrypted envelope, round uniqueness and 21:00 Taipei release time. The worker then uses the SoftHSM-held RSA private key to unwrap the content key, decrypt AES-256-GCM, validate the seven distinct numbers and verify the SHA-256 commitment.
+7. The public draw API exposes the verified result only after release. The homepage 2D five-element draw stage reveals the six main numbers sequentially and the special number last.
+
+**Encryption clarification:** this is a hybrid encrypted envelope (RSA-OAEP-SHA256 + AES-256-GCM) with an OpenPGP detached OWNER signature. It is not a raw PGP-encrypted text file. The SoftHSM token protects the RSA private-key object; SoftHSM is a software emulator, not a physical hardware security module.
+
+**Staging limitation:** the current Render Free service has ephemeral storage. SoftHSM token files, queue and released records can be lost or regenerated after a restart/redeploy. Do not use actual draw data or rely on a scheduled release until persistent storage is enabled and the deployed worker reports healthy.

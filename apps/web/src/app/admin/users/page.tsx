@@ -16,8 +16,6 @@ type Admin = {
   verified_mfa_factors: number;
 };
 const roles = [
-  ["clue_editor", "線索編輯"],
-  ["clue_reviewer", "線索審核"],
   ["draw_operator", "開獎操作"],
   ["special_custodian", "特碼保管覆核"],
   ["security_auditor", "安全稽核"],

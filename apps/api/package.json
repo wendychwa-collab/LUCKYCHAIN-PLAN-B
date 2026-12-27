@@ -13,6 +13,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "openpgp": "^6.2.2"
+    "openpgp": "^6.2.2",
+    "pg": "^8.16.3"
   }
 }

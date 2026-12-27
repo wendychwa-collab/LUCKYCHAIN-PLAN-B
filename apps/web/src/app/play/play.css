@@ -76,3 +76,113 @@
   .number-zone.single-picker .number-picker .ball-ganzhi{font-size:8px}
   .number-zone.single-picker .number-picker .ball-animal{font-size:10px}
 }
+
+/* Compact two-column selection board: the paired zones share one 7x7 board height. */
+.number-zones-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.number-zones-grid .number-zone.single-picker{min-width:0;margin:0;padding:12px 10px}
+.number-zones-grid .number-zone-heading{margin-bottom:9px;gap:6px}
+.number-zones-grid .number-zone-heading b{font-size:13px}
+.number-zones-grid .number-zone-heading small{font-size:9px;line-height:1.45}
+.number-zones-grid .number-zone-heading>strong{font-size:11px;white-space:nowrap}
+.number-zones-grid .number-picker{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.number-zones-grid .number-picker button{width:100%;min-width:0;aspect-ratio:1;padding:1px}
+.number-zones-grid .number-picker .ball-number{font-size:clamp(12px,1.25vw,16px)}
+.number-zones-grid .number-picker .ball-ganzhi{font-size:8px;margin-top:1px}
+.number-zones-grid .number-picker .ball-animal{font-size:9px}
+.number-zones-grid .picker-selection-summary{font-size:9px;line-height:1.6;margin-top:9px;padding-top:8px}
+@media(max-width:760px){
+ .number-zones-grid{grid-template-columns:1fr;gap:10px}
+ .number-zones-grid .number-zone.single-picker{padding:13px}
+ .number-zones-grid .number-picker{gap:6px}
+ .number-zones-grid .number-picker .ball-number{font-size:clamp(16px,4vw,19px)}
+ .number-zones-grid .number-picker .ball-ganzhi{font-size:9px}
+ .number-zones-grid .number-picker .ball-animal{font-size:11px}
+}
+
+
+/* Prevent compressed/oval number balls and keep the three labels readable. */
+.number-zones-grid .number-picker{align-items:stretch}
+.number-zones-grid .number-picker button{
+  box-sizing:border-box;
+  display:flex;
+  width:100%;
+  height:auto;
+  min-width:0;
+  min-height:0;
+  aspect-ratio:1 / 1;
+  padding:1px;
+  overflow:hidden;
+  border-radius:50%;
+  flex:0 0 auto;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:1px;
+  line-height:1;
+  white-space:nowrap;
+}
+.number-zones-grid .number-picker .ball-number{font-size:clamp(13px,1.15vw,16px);line-height:1.05;letter-spacing:0;font-weight:800}
+.number-zones-grid .number-picker .ball-ganzhi{font-size:clamp(7px,.68vw,9px);line-height:1.05;margin:0}
+.number-zones-grid .number-picker .ball-animal{font-size:clamp(8px,.75vw,10px);line-height:1.05;margin:0}
+@media(max-width:760px){
+  .number-zones-grid .number-picker{gap:6px}
+  .number-zones-grid .number-picker button{aspect-ratio:1 / 1;height:auto}
+  .number-zones-grid .number-picker .ball-number{font-size:clamp(15px,4vw,18px)}
+  .number-zones-grid .number-picker .ball-ganzhi{font-size:9px}
+  .number-zones-grid .number-picker .ball-animal{font-size:10px}
+}
+
+
+/* Match the picker and ticket preview panel heights on desktop. */
+@media (min-width: 761px) {
+  .play-layout { align-items: stretch; }
+  .play-layout > .picker-panel,
+  .play-layout > .ticket-panel { box-sizing: border-box; height: 100%; min-height: 100%; }
+  .play-layout > .ticket-panel { position: relative; top: auto; display: flex; flex-direction: column; }
+  .play-layout > .ticket-panel > .ticket-submit { margin-top: auto; }
+}
+/* Number-selection balls intentionally show digits only. */
+.number-zones-grid .number-picker button { gap: 0; }
+.number-zones-grid .number-picker .ball-number { display: block; font-size: clamp(15px, 1.35vw, 19px); line-height: 1; }
+
+
+/* Keep every purchased selection accessible; detailed receipt data lives in the account centre. */
+.ticket-panel{height:auto!important;min-height:0!important;display:block!important;overflow:visible!important}
+.ticket-history{display:block;max-height:340px;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin-top:18px;padding-top:14px;border-top:1px solid rgba(207,179,119,.18)}
+.ticket-history-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.ticket-history-heading h3{margin:0;font-size:12px;font-weight:600;color:#e6d5ad}
+.ticket-history-heading>span{font-size:10px;color:#d0ad68;white-space:nowrap}
+.ticket-history article{display:block;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.ticket-history article>b{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:7px;font-size:11px;line-height:1.7}
+.ticket-history-main{color:#e8dfcc;letter-spacing:.04em}
+.ticket-history-special{color:#d7b5ef;white-space:nowrap}
+.ticket-history>p{font-size:11px;color:#a49d8d}
+.ticket-history::-webkit-scrollbar{width:5px}
+.ticket-history::-webkit-scrollbar-thumb{background:rgba(208,173,104,.38);border-radius:5px}
+@media(min-width:761px){
+ .play-layout>.ticket-panel{height:auto!important;min-height:0!important}
+}
+
+.ticket-history-page-meta {
+  margin: 8px 0 12px;
+  color: rgba(245, 225, 190, .72);
+  font-size: 12px;
+}
+.ticket-history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ticket-history-controls button {
+  border: 1px solid rgba(210, 176, 117, .42);
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: inherit;
+  background: rgba(255, 255, 255, .045);
+  cursor: pointer;
+}
+.ticket-history-controls button:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}

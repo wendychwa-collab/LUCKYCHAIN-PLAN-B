@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { createDecryptor } from "./decryptor.mjs";
 import { decryptEnvelope } from "./crypto.mjs";
 import { calculateCommitment, validateDrawPayload, verifyOwnerSignature } from "./manifest.mjs";
+import { createPostgresStore } from "../../api/src/postgres-store.mjs";
 
 const queueDir = resolve(process.env.QUEUE_DIR || "./data/queue");
 const releasedDir = resolve(process.env.RELEASED_DIR || "./data/released");
@@ -16,13 +17,23 @@ const worker = createDecryptor({
   tokenLabel: process.env.PKCS11_TOKEN_LABEL || "planb-test"
 });
 const retryState = new Map();
+const postgresStore = process.env.DATABASE_URL
+  ? await createPostgresStore({
+      legacyStatePath: process.env.PLANB_DATA_FILE || "./data/plan-b.json",
+      defaultState: {
+        settings: { brandName: "LUCKYCHAIN", pgpPublicKey: "", drawTime: "21:00", timezone: "Asia/Shanghai" },
+        draws: [], payments: [], tickets: [], settlements: []
+      }
+    })
+  : null;
 
 async function getOwnerPublicKey() {
   return process.env.OWNER_PUBLIC_KEY_ARMORED || readFile(ownerPublicKeyFile, "utf8");
 }
 
 async function recoverExistingRelease(file, manifest, round, ownerPublicKey) {
-  const outputPath = join(releasedDir, round + ".json");
+  const version = Number(manifest.releaseVersion || 1);
+  const outputPath = join(releasedDir, version > 1 ? round + ".v" + version + ".json" : round + ".json");
   let released;
   try {
     released = JSON.parse(await readFile(outputPath, "utf8"));
@@ -41,6 +52,7 @@ async function recoverExistingRelease(file, manifest, round, ownerPublicKey) {
     released.signedManifest?.releaseAt === manifest.releaseAt;
 
   if (!sameSignedManifest ||
+      Number(released.releaseVersion || 1) !== version ||
       String(released.round) !== round ||
       released.scheduledAt !== manifest.releaseAt ||
       released.commitment !== calculated ||
@@ -48,6 +60,11 @@ async function recoverExistingRelease(file, manifest, round, ownerPublicKey) {
     throw new Error("Existing release does not match the signed queue manifest; refusing recovery");
   }
 
+  if (postgresStore) await postgresStore.withAdvisoryLock(async () => {
+    await postgresStore.saveReleaseRecord(round, version, released);
+    const outcome = await postgresStore.reconcileRound(round, version, released);
+    console.log("Recovered release and reconciled tickets:", outcome);
+  });
   await rename(join(queueDir, file), join(queueDir, file + ".released"));
   console.log("Recovered queue marker for already released draw " + round);
   return true;
@@ -64,6 +81,12 @@ async function processManifest(file) {
   if (!/^\d{1,32}$/.test(round) || BigInt(round) <= 0n) throw new Error("Signed round identifier is invalid");
   const releaseAt = Date.parse(manifest.releaseAt);
   if (!Number.isFinite(releaseAt)) throw new Error("Signed releaseAt timestamp is invalid");
+  const releaseVersion = Number(manifest.releaseVersion || 1);
+  if (!Number.isInteger(releaseVersion) || releaseVersion < 1 ||
+      (releaseVersion === 1 && manifest.supersedesVersion != null) ||
+      (releaseVersion > 1 && Number(manifest.supersedesVersion) !== releaseVersion - 1)) {
+    throw new Error("Signed draw release version or superseded version is invalid");
+  }
 
   if (await recoverExistingRelease(file, manifest, round, ownerPublicKey)) return;
   if (Date.now() < releaseAt) return;
@@ -80,6 +103,8 @@ async function processManifest(file) {
     schema: "planb.released-draw.v1",
     project: manifest.project,
     round: validated.round,
+    releaseVersion,
+    supersedesVersion: releaseVersion > 1 ? releaseVersion - 1 : null,
     mainNumbers: validated.mainNumbers,
     specialNumber: validated.specialNumber,
     nonce: validated.nonce,
@@ -90,7 +115,9 @@ async function processManifest(file) {
   };
 
   await mkdir(releasedDir, { recursive: true, mode: 0o700 });
-  const outputPath = join(releasedDir, validated.round + ".json");
+  const outputPath = join(releasedDir, releaseVersion > 1
+    ? validated.round + ".v" + releaseVersion + ".json"
+    : validated.round + ".json");
   const tempPath = outputPath + ".tmp-" + randomUUID();
   try {
     await writeFile(tempPath, JSON.stringify(released, null, 2), { flag: "wx", mode: 0o600 });
@@ -98,6 +125,11 @@ async function processManifest(file) {
   } finally {
     await unlink(tempPath).catch(() => {});
   }
+  if (postgresStore) await postgresStore.withAdvisoryLock(async () => {
+    await postgresStore.saveReleaseRecord(validated.round, releaseVersion, released);
+    const outcome = await postgresStore.reconcileRound(validated.round, releaseVersion, released);
+    console.log("Automatically reconciled released draw:", outcome);
+  });
   await rename(queuePath, queuePath + ".released");
   console.log("Released scheduled draw " + validated.round);
 }
@@ -127,11 +159,21 @@ async function tick() {
   }
 }
 
+if (postgresStore) {
+  const restored = await postgresStore.restoreQueuedFiles(queueDir);
+  console.log("Restored " + restored + " queued draw manifest(s) from PostgreSQL.");
+}
 worker.ready();
 if (typeof process.send === "function") process.send({ type: "ready" });
 console.log("PLAN B isolated crypto worker ready; SoftHSM token session is open.");
 await tick();
-setInterval(() => { void tick().catch((error) => console.error("Worker tick failed:", error.message)); }, pollMs);
 
-process.on("SIGTERM", () => { worker.close(); process.exit(0); });
-process.on("SIGINT", () => { worker.close(); process.exit(0); });
+async function shutdown() {
+  clearInterval(timer);
+  worker.close();
+  await postgresStore?.close().catch(() => {});
+  process.exit(0);
+}
+const timer = setInterval(() => { void tick().catch((error) => console.error("Worker tick failed:", error.message)); }, pollMs);
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

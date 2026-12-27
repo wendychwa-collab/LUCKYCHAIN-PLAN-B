@@ -44,7 +44,7 @@ export default function AdminAuditPage() {
     <main className="admin-shell">
       <div className="admin-backdrop" />
       <header className="admin-topbar"><Link href="/" className="admin-brand"><span className="admin-brand-mark">台</span><span>台灣六合彩<small>OPERATIONS CONSOLE</small></span></Link><div className="admin-top-meta">SECURITY & AUDIT <span className="admin-preview-tag">APPEND ONLY</span></div><AdminLogoutButton/></header>
-      <section className="admin-intro"><div className="admin-eyebrow">CONTROL ROOM / AUDIT TRAIL</div><h1>操作與安全紀錄</h1><p>集中檢視管理員操作、登入、密碼更新、MFA 驗證及角色變更紀錄。紀錄由資料庫 append-only 機制保護。</p></section>
+      <section className="admin-intro"><div className="admin-eyebrow">CONTROL ROOM / AUDIT TRAIL</div><h1>操作與安全紀錄</h1><p>透過後端審計 API 集中檢視管理員操作、登入、密碼更新、MFA 驗證、角色變更及開獎排程紀錄。</p></section>
       <section className="admin-dashboard-panel">
         <div className="admin-dashboard-head"><div><span className="admin-card-kicker">IMMUTABLE EVENT STREAM</span><h2>審計事件</h2></div><span className="admin-status-chip">{total} 筆紀錄</span></div>
         <div className="admin-audit-toolbar"><label>事件來源<select value={source} onChange={(event) => setSource(event.target.value)}><option value="all">全部事件</option><option value="admin">管理操作</option><option value="security">安全事件</option></select></label><button className="admin-small-button" onClick={() => void load(offset, source)}>重新整理</button></div>
@@ -63,7 +63,7 @@ export default function AdminAuditPage() {
         <div className="admin-audit-pagination"><button className="admin-small-button" disabled={offset === 0 || loading} onClick={() => void load(Math.max(0, offset - 50), source)}>上一頁</button><span>{total === 0 ? 0 : offset + 1}–{Math.min(offset + events.length, total)} / {total}</span><button className="admin-small-button" disabled={offset + 50 >= total || loading} onClick={() => void load(offset + 50, source)}>下一頁</button></div>
       </section>
       {error && <div className="admin-dashboard-message admin-form-error" role="alert">{error}</div>}
-      <footer className="admin-footer"><span>TAIWAN LOTTO · ADMIN CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>審計紀錄不可由管理介面刪除</span></footer>
+      <footer className="admin-footer"><span>TAIWAN LOTTO · ADMIN CONSOLE</span><Link href="/admin/dashboard">返回營運總覽 ↗</Link><span>紀錄由後端 API 提供，管理介面不提供刪除功能</span></footer>
     </main>
   );
 }

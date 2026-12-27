@@ -25,16 +25,6 @@ if [[ -n "${OWNER_PUBLIC_KEY_ARMORED:-}" ]]; then
   chmod 600 "$KEYS_DIR/owner-public.asc"
 fi
 
-if [[ ! -s "$KEYS_DIR/draw-encryption-public.pem" ]]; then
-  (
-    cd /app/apps/crypto-worker
-    TOKEN_DIR="$TOKEN_DIR" CONF_DIR="$CONF_DIR" KEYS_DIR="$KEYS_DIR" \
-      PKCS11_MODULE="$PKCS11_MODULE" PKCS11_TOKEN_LABEL="$PKCS11_TOKEN_LABEL" \
-      PKCS11_KEY_LABEL="$PKCS11_KEY_LABEL" PKCS11_KEY_ID="$PKCS11_KEY_ID" \
-      bash ./scripts/provision-softhsm.sh
-  )
-fi
-
 export OWNER_PUBLIC_KEY_FILE="$KEYS_DIR/owner-public.asc"
 export DRAW_ENCRYPTION_PUBLIC_KEY_FILE="$KEYS_DIR/draw-encryption-public.pem"
 export PLANB_DATA_FILE="$DATA_DIR/plan-b.json"
@@ -43,5 +33,39 @@ export RELEASED_DIR="$DATA_DIR/released"
 export AUDIT_LOG_FILE="$DATA_DIR/audit.ndjson"
 export START_CRYPTO_WORKER=true
 export PORT="${PORT:-4000}"
+
+if [[ -n "${DATABASE_URL:-}" ]]; then
+  : "${SOFTHSM_BACKUP_KEY:?SOFTHSM_BACKUP_KEY must be a 32-byte hex secret when PostgreSQL is enabled}"
+  if [[ -s "$KEYS_DIR/draw-encryption-public.pem" && -s "$DATA_DIR/plan-b.json" && -s "$DATA_DIR/admin-auth.json" && -d "$TOKEN_DIR" ]] && find "$TOKEN_DIR" -type f -print -quit | grep -q .; then
+    node /app/apps/crypto-worker/scripts/softhsm-backup.mjs save "$DATA_DIR"
+  else
+    RESTORE_RESULT="$(node /app/apps/crypto-worker/scripts/softhsm-backup.mjs restore "$DATA_DIR")"
+    if [[ "$RESTORE_RESULT" == *"RESTORED=0"* ]]; then
+      if [[ "${PLANB_ALLOW_NEW_SOFTHSM_KEY_INIT:-false}" != "true" ]]; then
+        echo "FATAL: no authenticated SoftHSM backup exists; refusing to generate a replacement key." >&2
+        echo "Only a deliberately brand-new environment may set PLANB_ALLOW_NEW_SOFTHSM_KEY_INIT=true." >&2
+        exit 1
+      fi
+      (
+        cd /app/apps/crypto-worker
+        TOKEN_DIR="$TOKEN_DIR" CONF_DIR="$CONF_DIR" KEYS_DIR="$KEYS_DIR" \
+          PKCS11_MODULE="$PKCS11_MODULE" PKCS11_TOKEN_LABEL="$PKCS11_TOKEN_LABEL" \
+          PKCS11_KEY_LABEL="$PKCS11_KEY_LABEL" PKCS11_KEY_ID="$PKCS11_KEY_ID" \
+          bash ./scripts/provision-softhsm.sh
+      )
+      node /app/apps/crypto-worker/scripts/softhsm-backup.mjs save "$DATA_DIR"
+    fi
+  fi
+else
+  if [[ ! -s "$KEYS_DIR/draw-encryption-public.pem" ]]; then
+    (
+      cd /app/apps/crypto-worker
+      TOKEN_DIR="$TOKEN_DIR" CONF_DIR="$CONF_DIR" KEYS_DIR="$KEYS_DIR" \
+        PKCS11_MODULE="$PKCS11_MODULE" PKCS11_TOKEN_LABEL="$PKCS11_TOKEN_LABEL" \
+        PKCS11_KEY_LABEL="$PKCS11_KEY_LABEL" PKCS11_KEY_ID="$PKCS11_KEY_ID" \
+        bash ./scripts/provision-softhsm.sh
+    )
+  fi
+fi
 
 exec "$@"
