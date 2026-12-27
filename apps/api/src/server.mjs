@@ -140,6 +140,7 @@ function send(res, status, data) {
   if (origin && allowedCorsOrigins.has(origin)) headers["access-control-allow-origin"] = origin;
   res.writeHead(status, headers);
   res.end(status === 204 ? undefined : JSON.stringify(data));
+  return true;
 }
 async function body(req) {
   let raw = "";
