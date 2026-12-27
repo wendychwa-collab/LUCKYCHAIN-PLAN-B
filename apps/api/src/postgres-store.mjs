@@ -609,8 +609,10 @@ export async function createPostgresStore({
     return rows.length;
   }
 
-  const initialState = await loadState();
-  await saveState(initialState);
+  if (initializeState) {
+    const initialState = await loadState();
+    await saveState(initialState);
+  }
 
   return {
     pool,
